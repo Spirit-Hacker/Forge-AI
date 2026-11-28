@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getProjectFile,
   getProjectFiles,
@@ -15,6 +15,7 @@ import Terminal from "./terminal";
 import PreviewPanel from "./preview-panel";
 import AIChatPanel from "./ai-chat-panel";
 import { WorkspaceEvent } from "@/hooks/use-workspace-events";
+import type { FileGenerationEvent } from "@/lib/agent";
 
 interface WorkspaceProps {
   projectId: string;
@@ -23,6 +24,7 @@ interface WorkspaceProps {
 type MainView = "code" | "preview";
 
 export default function Workspace({ projectId }: WorkspaceProps) {
+  const generationTabIds = useRef(new Map<string, string>());
   const [loadingFile, setLoadingFile] = useState(false);
   const [saving, setSaving] = useState(false);
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
@@ -218,6 +220,294 @@ export default function Workspace({ projectId }: WorkspaceProps) {
     [projectId],
   );
 
+  // const handleFileGeneration = useCallback(
+  //   async (event: FileGenerationEvent) => {
+  //     const temporaryId = `generating:${event.toolId}`;
+
+  //     if (event.type === "started") {
+  //       setMainView("code");
+
+  //       setOpenFiles((current) => {
+  //         const existing = current.find((file) => file.path === event.filePath);
+
+  //         if (existing) {
+  //           setActiveFileId(existing.id);
+
+  //           return current.map((file) =>
+  //             file.id === existing.id
+  //               ? {
+  //                   ...file,
+  //                   content: "",
+  //                   dirty: true,
+  //                   generating: true,
+  //                   generationError: undefined,
+  //                 }
+  //               : file,
+  //           );
+  //         }
+
+  //         const newFile: OpenFile = {
+  //           id: temporaryId,
+  //           projectId,
+  //           path: event.filePath,
+  //           content: "",
+  //           version: 0,
+  //           dirty: true,
+  //           generating: true,
+  //           temporary: true,
+  //         };
+
+  //         setActiveFileId(temporaryId);
+
+  //         return [...current, newFile];
+  //       });
+
+  //       return;
+  //     }
+
+  //     if (event.type === "delta") {
+  //       setOpenFiles((current) =>
+  //         current.map((file) =>
+  //           file.id === temporaryId
+  //             ? {
+  //                 ...file,
+  //                 content: file.content + (event.content ?? ""),
+  //               }
+  //             : file,
+  //         ),
+  //       );
+
+  //       return;
+  //     }
+
+  //     if (event.type === "failed") {
+  //       setOpenFiles((current) =>
+  //         current.map((file) =>
+  //           file.id === temporaryId
+  //             ? {
+  //                 ...file,
+  //                 generating: false,
+  //                 generationError: event.message ?? "Generation failed",
+  //               }
+  //             : file,
+  //         ),
+  //       );
+
+  //       return;
+  //     }
+
+  //     if (event.type === "completed") {
+  //       try {
+  //         const projectFiles = await getProjectFiles(projectId);
+
+  //         const matchingFile = projectFiles.find(
+  //           (file) => file.path === event.filePath,
+  //         );
+
+  //         if (!matchingFile) {
+  //           throw new Error(
+  //             `Generated file was not found after saving: ${event.filePath}`,
+  //           );
+  //         }
+
+  //         const savedFile = await getProjectFile(projectId, matchingFile.id);
+
+  //         setOpenFiles((current) => {
+  //           const withoutTemporary = current.filter(
+  //             (file) => file.id !== temporaryId,
+  //           );
+
+  //           const existingIndex = withoutTemporary.findIndex(
+  //             (file) => file.id === savedFile.id,
+  //           );
+
+  //           const reconciledFile: OpenFile = {
+  //             id: savedFile.id,
+  //             projectId: savedFile.projectId,
+  //             path: savedFile.path,
+  //             content: savedFile.content,
+  //             version: savedFile.currentVersion.version,
+  //             dirty: false,
+  //             generating: false,
+  //           };
+
+  //           if (existingIndex !== -1) {
+  //             return withoutTemporary.map((file) =>
+  //               file.id === savedFile.id ? reconciledFile : file,
+  //             );
+  //           }
+
+  //           return [...withoutTemporary, reconciledFile];
+  //         });
+
+  //         setActiveFileId(savedFile.id);
+  //       } catch (error) {
+  //         console.error("Failed to reconcile generated file:", error);
+
+  //         setOpenFiles((current) =>
+  //           current.map((file) =>
+  //             file.id === temporaryId
+  //               ? {
+  //                   ...file,
+  //                   generating: false,
+  //                   generationError:
+  //                     error instanceof Error
+  //                       ? error.message
+  //                       : "Failed to load saved file",
+  //                 }
+  //               : file,
+  //           ),
+  //         );
+  //       }
+  //     }
+  //   },
+  //   [projectId],
+  // );
+
+  const handleFileGeneration = useCallback(
+    async (event: FileGenerationEvent) => {
+      const temporaryId = `generating:${event.toolId}`;
+
+      if (event.type === "started") {
+        setMainView("code");
+
+        const existing = openFiles.find(
+          (file) => file.path === event.filePath && !file.dirty,
+        );
+
+        const tabId = existing?.id ?? temporaryId;
+
+        generationTabIds.current.set(event.toolId, tabId);
+        setActiveFileId(tabId);
+
+        setOpenFiles((current) => {
+          const existingTab = current.some((file) => file.id === tabId);
+
+          if (existingTab) {
+            return current.map((file) =>
+              file.id === tabId
+                ? {
+                    ...file,
+                    content: "",
+                    dirty: true,
+                    generating: true,
+                    generationError: undefined,
+                  }
+                : file,
+            );
+          }
+
+          return [
+            ...current,
+            {
+              id: tabId,
+              projectId,
+              path: event.filePath,
+              content: "",
+              version: 0,
+              dirty: true,
+              generating: true,
+              temporary: true,
+            },
+          ];
+        });
+
+        return;
+      }
+
+      const tabId = generationTabIds.current.get(event.toolId) ?? temporaryId;
+
+      if (event.type === "delta") {
+        setOpenFiles((current) =>
+          current.map((file) =>
+            file.id === tabId
+              ? {
+                  ...file,
+                  content: file.content + (event.content ?? ""),
+                }
+              : file,
+          ),
+        );
+
+        return;
+      }
+
+      if (event.type === "failed") {
+        generationTabIds.current.delete(event.toolId);
+
+        setOpenFiles((current) =>
+          current.map((file) =>
+            file.id === tabId
+              ? {
+                  ...file,
+                  generating: false,
+                  generationError: event.message ?? "Generation failed",
+                }
+              : file,
+          ),
+        );
+
+        return;
+      }
+
+      if (event.type === "completed") {
+        try {
+          const projectFiles = await getProjectFiles(projectId);
+
+          const matchingFile = projectFiles.find(
+            (file) => file.path === event.filePath,
+          );
+
+          if (!matchingFile) {
+            throw new Error(`Saved file not found: ${event.filePath}`);
+          }
+
+          const savedFile = await getProjectFile(projectId, matchingFile.id);
+
+          setOpenFiles((current) => {
+            const withoutTemporary = current.filter(
+              (file) => file.id !== tabId && file.id !== savedFile.id,
+            );
+
+            return [
+              ...withoutTemporary,
+              {
+                id: savedFile.id,
+                projectId: savedFile.projectId,
+                path: savedFile.path,
+                content: savedFile.content,
+                version: savedFile.currentVersion.version,
+                dirty: false,
+                generating: false,
+              },
+            ];
+          });
+
+          setActiveFileId(savedFile.id);
+        } catch (error) {
+          setOpenFiles((current) =>
+            current.map((file) =>
+              file.id === tabId
+                ? {
+                    ...file,
+                    generating: false,
+                    generationError:
+                      error instanceof Error
+                        ? error.message
+                        : "Failed to load saved file",
+                  }
+                : file,
+            ),
+          );
+
+          console.error("Generated file reconciliation failed:", error);
+        } finally {
+          generationTabIds.current.delete(event.toolId);
+        }
+      }
+    },
+    [openFiles, projectId],
+  );
   return (
     <div className="forge-workspace flex h-dvh flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <WorkspaceHeader
@@ -270,11 +560,20 @@ export default function Workspace({ projectId }: WorkspaceProps) {
                       <div className="flex min-w-0 items-center gap-3 overflow-hidden text-sm text-zinc-400">
                         <span className="truncate">{activeFile.path}</span>
 
-                        {activeFile.dirty && (
+                        {activeFile.generating ? (
+                          <span className="flex shrink-0 items-center gap-1.5 text-xs text-emerald-400">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                            Generating code...
+                          </span>
+                        ) : activeFile.generationError ? (
+                          <span className="shrink-0 text-xs text-red-400">
+                            Generation incomplete
+                          </span>
+                        ) : activeFile.dirty ? (
                           <span className="shrink-0 text-xs text-amber-400">
                             Unsaved
                           </span>
-                        )}
+                        ) : null}
 
                         <span className="shrink-0 text-xs text-zinc-600">
                           v{activeFile.version}
@@ -283,7 +582,12 @@ export default function Workspace({ projectId }: WorkspaceProps) {
 
                       <button
                         onClick={() => void handleSave()}
-                        disabled={!activeFile.dirty || saving}
+                        disabled={
+                          !activeFile.dirty ||
+                          saving ||
+                          activeFile.generating ||
+                          activeFile.temporary
+                        }
                         className="ml-3 shrink-0 rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {saving ? "Saving..." : "Save"}
@@ -351,6 +655,7 @@ export default function Workspace({ projectId }: WorkspaceProps) {
             projectId={projectId}
             isOpen={aiOpen}
             onClose={() => setAiOpen(false)}
+            onFileGeneration={handleFileGeneration}
           />
         )}
       </div>

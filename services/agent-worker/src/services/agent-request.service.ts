@@ -3,7 +3,12 @@ import { createAgentServices } from "./agent-services.factory.js";
 import { createToolRegistry } from "../tools/index.js";
 import { runAgentLoop } from "../core/agent-loop.js";
 
+import type { FileGenerationEvent } from "../core/agent-loop.js";
 import type { AgentRequest, AgentResponse } from "../types/agent-request.js";
+import { ToolActivity } from "../tools/tool.interface.js";
+
+type AgentActivityListener = (activity: ToolActivity) => void;
+export type FileGenerationListener = (event: FileGenerationEvent) => void;
 
 const SYSTEM_PROMPT = `
 You are Forge AI, an AI coding assistant inside the Forge development platform.
@@ -26,7 +31,11 @@ Working rules:
 `;
 
 export class AgentRequestService {
-  async run(input: AgentRequest, accessToken: string): Promise<AgentResponse> {
+  async run(
+    input: AgentRequest,
+    accessToken: string,
+    onFileGeneration?: FileGenerationListener,
+  ): Promise<AgentResponse> {
     const provider = getLLMProvider();
 
     const context = createAgentServices({
@@ -47,6 +56,7 @@ export class AgentRequestService {
       onToolActivity: (activity) => {
         console.log("[Agent Tool Activity]", activity);
       },
+      onFileGeneration,
     });
 
     return {

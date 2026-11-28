@@ -19,6 +19,7 @@ interface AgentLoopInput {
   userMessage: string;
   maxRounds?: number;
   onToolActivity?: ToolActivityListener;
+  onFileGeneration?: FileGenerationListener;
 }
 
 interface AgentLoopResult {
@@ -30,7 +31,59 @@ interface AgentLoopResult {
   };
 }
 
+export interface FileGenerationEvent {
+  type: "started" | "delta" | "completed" | "failed";
+  toolId: string;
+  filePath: string;
+  operation: "create" | "update";
+  content?: string;
+  message?: string;
+}
+
+type FileGenerationListener = (event: FileGenerationEvent) => void;
+
 const DEFAULT_MAX_ROUNDS = 10;
+
+function extractPartialJsonString(json: string, key: string): string | null {
+  const keyPattern = new RegExp(`"${key}"\\s*:\\s*"`);
+  const match = keyPattern.exec(json);
+
+  if (!match) {
+    return null;
+  }
+
+  const start = match.index + match[0].length;
+  const remaining = json.slice(start);
+
+  let escaped = false;
+  let raw = "";
+
+  for (const character of remaining) {
+    if (!escaped && character === '"') {
+      break;
+    }
+
+    raw += character;
+
+    if (escaped) {
+      escaped = false;
+    } else if (character === "\\") {
+      escaped = true;
+    }
+  }
+
+  // A streamed JSON string can end in the middle of an escape sequence.
+  // Decode the longest valid prefix without losing the next fragment.
+  for (let end = raw.length; end >= 0; end--) {
+    try {
+      return JSON.parse(`"${raw.slice(0, end)}"`) as string;
+    } catch {
+      // Try a shorter valid prefix.
+    }
+  }
+
+  return "";
+}
 
 export async function runAgentLoop(
   input: AgentLoopInput,
@@ -57,11 +110,96 @@ export async function runAgentLoop(
   let outputTokens = 0;
 
   for (let round = 0; round < maxRounds; round++) {
-    const response = await provider.createMessage({
-      system: systemPrompt,
-      messages,
-      tools: tools.getProviderTools(),
-    });
+    // const response = await provider.createMessage({
+    //   system: systemPrompt,
+    //   messages,
+    //   tools: tools.getProviderTools(),
+    // });
+
+    const streamedToolInputs = new Map<
+      number,
+      {
+        id?: string;
+        name?: string;
+        json: string;
+        filePath?: string;
+        emittedContent: string;
+        operation: "create" | "update";
+        started: boolean;
+      }
+    >();
+
+    const response = await provider.streamMessage(
+      {
+        system: systemPrompt,
+        messages,
+        tools: tools.getProviderTools(),
+      },
+      () => {
+        // Text deltas can be connected to chat streaming later.
+      },
+      (delta) => {
+        const state = streamedToolInputs.get(delta.index) ?? {
+          json: "",
+          emittedContent: "",
+          operation: "create" as const,
+          started: false,
+        };
+
+        if (delta.id) state.id = delta.id;
+        if (delta.name) state.name = delta.name;
+
+        state.json += delta.partialJson;
+
+        if (state.name === "write_file") {
+          const filePath = extractPartialJsonString(state.json, "filePath");
+
+          if (filePath) {
+            state.filePath = filePath;
+          }
+
+          const streamedContent = extractPartialJsonString(
+            state.json,
+            "content",
+          );
+
+          if (state.filePath && streamedContent !== null && !state.started) {
+            state.started = true;
+
+            input.onFileGeneration?.({
+              type: "started",
+              toolId: state.id ?? `tool-${delta.index}`,
+              filePath: state.filePath,
+              operation: "create",
+            });
+          }
+
+          if (
+            state.started &&
+            streamedContent !== null &&
+            streamedContent.length > state.emittedContent.length
+          ) {
+            const contentDelta = streamedContent.slice(
+              state.emittedContent.length,
+            );
+
+            state.emittedContent = streamedContent;
+
+            if (contentDelta) {
+              input.onFileGeneration?.({
+                type: "delta",
+                toolId: state.id ?? `tool-${delta.index}`,
+                filePath: state.filePath!,
+                operation: state.operation,
+                content: contentDelta,
+              });
+            }
+          }
+        }
+
+        streamedToolInputs.set(delta.index, state);
+      },
+    );
 
     inputTokens += response.usage.inputTokens;
     outputTokens += response.usage.outputTokens;
@@ -116,6 +254,24 @@ export async function runAgentLoop(
           input.onToolActivity?.(activity);
         },
       );
+
+      if (toolCall.name === "write_file") {
+        const streamedState = Array.from(streamedToolInputs.values()).find(
+          (state) => state.id === toolCall.id,
+        );
+
+        if (streamedState?.started && streamedState.filePath) {
+          input.onFileGeneration?.({
+            type: result.success ? "completed" : "failed",
+            toolId: toolCall.id,
+            filePath: streamedState.filePath,
+            operation: streamedState.operation,
+            message: result.success
+              ? "File saved successfully"
+              : (result.activityMessage ?? "File generation failed"),
+          });
+        }
+      }
 
       toolResults.push({
         type: "tool_result",

@@ -7,6 +7,7 @@ import type {
   ProviderRequest,
   ProviderResponse,
   ProviderContentBlock,
+  ToolInputDelta,
 } from "./provider.interface.js";
 
 /**
@@ -85,6 +86,7 @@ export class AnthropicProvider implements LLMProvider {
   async streamMessage(
     request: ProviderRequest,
     onTextDelta: (text: string) => void,
+    onToolInputDelta?: (delta: ToolInputDelta) => void,
   ): Promise<ProviderResponse> {
     const stream = this.client.messages.stream({
       model: env.ANTHROPIC_MODEL,
@@ -95,6 +97,30 @@ export class AnthropicProvider implements LLMProvider {
     });
 
     stream.on("text", onTextDelta);
+
+    stream.on("streamEvent", (event) => {
+      if (
+        event.type === "content_block_start" &&
+        event.content_block.type === "tool_use"
+      ) {
+        onToolInputDelta?.({
+          index: event.index,
+          id: event.content_block.id,
+          name: event.content_block.name,
+          partialJson: "",
+        });
+      }
+
+      if (
+        event.type === "content_block_delta" &&
+        event.delta.type === "input_json_delta"
+      ) {
+        onToolInputDelta?.({
+          index: event.index,
+          partialJson: event.delta.partial_json,
+        });
+      }
+    });
 
     const response = await stream.finalMessage();
 

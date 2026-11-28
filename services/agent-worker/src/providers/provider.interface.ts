@@ -50,11 +50,19 @@ export interface ProviderResponse {
   };
 }
 
+export interface ToolInputDelta {
+  index: number;
+  id?: string;
+  name?: string;
+  partialJson: string;
+}
+
 export interface LLMProvider {
   createMessage(request: ProviderRequest): Promise<ProviderResponse>;
 
   streamMessage(
     request: ProviderRequest,
     onTextDelta: (text: string) => void,
+    onToolInputDelta?: (delta: ToolInputDelta) => void,
   ): Promise<ProviderResponse>;
 }

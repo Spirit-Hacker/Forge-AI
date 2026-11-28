@@ -100,3 +100,147 @@ export async function handleAgentRequest(
     });
   }
 }
+
+export async function handleAgentStreamRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  if (!isAuthorized(req)) {
+    return sendJson(res, 401, {
+      error: "Unauthorized internal request",
+    });
+  }
+
+  const accessToken = getAccessToken(req);
+
+  if (!accessToken) {
+    return sendJson(res, 401, {
+      error: "User access token missing",
+    });
+  }
+
+  let input;
+
+  try {
+    const body = await readBody(req);
+    input = agentRequestSchema.parse(body);
+  } catch {
+    return sendJson(res, 400, {
+      error: "Invalid agent request",
+    });
+  }
+
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+
+  res.flushHeaders();
+
+  function sendEvent(event: string, data: unknown) {
+    if (res.destroyed || res.writableEnded) {
+      return;
+    }
+
+    res.write(`event: ${event}\n`);
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+  }
+
+  try {
+    const result = await agentRequestService.run(
+      input,
+      accessToken,
+      (activity) => {
+        sendEvent("activity", activity);
+      },
+    );
+
+    sendEvent("complete", result);
+  } catch (error) {
+    console.error(
+      "Agent stream failed:",
+      error instanceof Error ? error.message : "Unknown error",
+    );
+
+    sendEvent("error", {
+      message: "Agent execution failed",
+    });
+  } finally {
+    if (!res.destroyed && !res.writableEnded) {
+      res.end();
+    }
+  }
+}
+
+export async function handleAgentCodeStreamRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
+  if (!isAuthorized(req)) {
+    return sendJson(res, 401, {
+      error: "Unauthorized internal request",
+    });
+  }
+
+  const accessToken = getAccessToken(req);
+
+  if (!accessToken) {
+    return sendJson(res, 401, {
+      error: "User access token missing",
+    });
+  }
+
+  let input;
+
+  try {
+    const body = await readBody(req);
+    input = agentRequestSchema.parse(body);
+  } catch {
+    return sendJson(res, 400, {
+      error: "Invalid agent request",
+    });
+  }
+
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+
+  res.flushHeaders();
+
+  const sendEvent = (event: string, data: unknown) => {
+    if (res.destroyed || res.writableEnded) return;
+
+    res.write(`event: ${event}\n`);
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    const result = await agentRequestService.run(
+      input,
+      accessToken,
+      (event) => {
+        sendEvent("file", event);
+      },
+    );
+
+    sendEvent("complete", result);
+  } catch (error) {
+    console.error(
+      "Agent code stream failed:",
+      error instanceof Error ? error.message : "Unknown error",
+    );
+
+    sendEvent("error", {
+      message: "Code generation failed",
+    });
+  } finally {
+    if (!res.destroyed && !res.writableEnded) {
+      res.end();
+    }
+  }
+}

@@ -2,12 +2,17 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 
-import { AgentToolActivity, sendAgentMessage } from "@/lib/agent";
+import {
+  AgentToolActivity,
+  streamAgentCode,
+  FileGenerationEvent,
+} from "@/lib/agent";
 
 interface AIChatPanelProps {
   projectId: string;
   isOpen: boolean;
   onClose: () => void;
+  onFileGeneration: (event: FileGenerationEvent) => void;
 }
 
 type ChatMessage = {
@@ -25,6 +30,7 @@ export default function AIChatPanel({
   projectId,
   isOpen,
   onClose,
+  onFileGeneration,
 }: AIChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -39,6 +45,53 @@ export default function AIChatPanel({
       block: "end",
     });
   }, [messages, sending]);
+
+  // async function handleSend(event?: FormEvent<HTMLFormElement>) {
+  //   event?.preventDefault();
+
+  //   const message = input.trim();
+
+  //   if (!message || sending) {
+  //     return;
+  //   }
+
+  //   const userMessage: ChatMessage = {
+  //     id: createMessageId(),
+  //     role: "user",
+  //     content: message,
+  //   };
+
+  //   setMessages((current) => [...current, userMessage]);
+  //   setInput("");
+  //   setSending(true);
+
+  //   try {
+  //     const response = await sendAgentMessage(projectId, message);
+
+  //     const assistantMessage: ChatMessage = {
+  //       id: createMessageId(),
+  //       role: "assistant",
+  //       content: response.message,
+  //       activities: response.activities,
+  //     };
+
+  //     setMessages((current) => [...current, assistantMessage]);
+  //   } catch (error) {
+  //     const errorMessage: ChatMessage = {
+  //       id: createMessageId(),
+  //       role: "error",
+  //       content:
+  //         error instanceof Error
+  //           ? error.message
+  //           : "Something went wrong while contacting Forge AI.",
+  //     };
+
+  //     setMessages((current) => [...current, errorMessage]);
+  //   } finally {
+  //     setSending(false);
+  //     textareaRef.current?.focus();
+  //   }
+  // }
 
   async function handleSend(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -55,12 +108,55 @@ export default function AIChatPanel({
       content: message,
     };
 
-    setMessages((current) => [...current, userMessage]);
+    const assistantMessageId = createMessageId();
+
+    const assistantMessage: ChatMessage = {
+      id: assistantMessageId,
+      role: "assistant",
+      content: "",
+      activities: [],
+    };
+
+    setMessages((current) => [...current, userMessage, assistantMessage]);
+
     setInput("");
     setSending(true);
 
     try {
-      const response = await sendAgentMessage(projectId, message);
+      // const response = await streamAgentMessage(
+      //   projectId,
+      //   message,
+      //   (activity: AgentToolActivity) => {
+      //     setMessages((current) =>
+      //       current.map((item) => {
+      //         if (item.id !== assistantMessageId) {
+      //           return item;
+      //         }
+
+      //         const existingActivities = item.activities ?? [];
+
+      //         const activityExists = existingActivities.some(
+      //           (existing) => existing.id === activity.id,
+      //         );
+
+      //         return {
+      //           ...item,
+      //           activities: activityExists
+      //             ? existingActivities.map((existing) =>
+      //                 existing.id === activity.id ? activity : existing,
+      //               )
+      //             : [...existingActivities, activity],
+      //         };
+      //       }),
+      //     );
+      //   },
+      // );
+
+      const response = await streamAgentCode(
+        projectId,
+        message,
+        onFileGeneration,
+      );
 
       const assistantMessage: ChatMessage = {
         id: createMessageId(),
@@ -70,17 +166,33 @@ export default function AIChatPanel({
       };
 
       setMessages((current) => [...current, assistantMessage]);
-    } catch (error) {
-      const errorMessage: ChatMessage = {
-        id: createMessageId(),
-        role: "error",
-        content:
-          error instanceof Error
-            ? error.message
-            : "Something went wrong while contacting Forge AI.",
-      };
 
-      setMessages((current) => [...current, errorMessage]);
+      // setMessages((current) =>
+      //   current.map((item) =>
+      //     item.id === assistantMessageId
+      //       ? {
+      //           ...item,
+      //           content: response.message,
+      //           activities: response.activities,
+      //         }
+      //       : item,
+      //   ),
+      // );
+    } catch (error) {
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === assistantMessageId
+            ? {
+                ...item,
+                role: "error",
+                content:
+                  error instanceof Error
+                    ? error.message
+                    : "Something went wrong while contacting Forge AI.",
+              }
+            : item,
+        ),
+      );
     } finally {
       setSending(false);
       textareaRef.current?.focus();
@@ -266,7 +378,7 @@ export default function AIChatPanel({
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400 [animation-delay:120ms]" />
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400 [animation-delay:240ms]" />
                 </span>
-                Forge AI is thinking...
+                Forge AI is working on your project...
               </div>
             </div>
           </div>
