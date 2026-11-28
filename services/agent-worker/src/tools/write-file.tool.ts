@@ -51,6 +51,7 @@ export const writeFileTool: ToolDefinition<WriteFileInput> = {
       metadata: {
         filePath: input.filePath,
       },
+      activityMessage: `Created or updated ${input.filePath}`,
     };
   },
 };

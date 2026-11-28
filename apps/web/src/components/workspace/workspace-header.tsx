@@ -23,7 +23,7 @@ export default function WorkspaceHeader({
     "rounded-md px-3 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500";
 
   return (
-    <header className="z-10 flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
+    <header className="forge-topbar z-10 flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
       <div className="flex min-w-0 items-center gap-3">
         <div className="font-semibold tracking-tight text-white">Forge</div>
 

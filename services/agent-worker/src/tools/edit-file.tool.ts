@@ -85,6 +85,7 @@ export const editFileTool: ToolDefinition<EditFileInput> = {
       metadata: {
         filePath: input.filePath,
       },
+      activityMessage: `Created or updated ${input.filePath}`,
     };
   },
 };

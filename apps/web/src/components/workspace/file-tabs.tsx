@@ -20,7 +20,7 @@ export default function FileTabs({
   }
 
   return (
-    <div className="flex h-10 overflow-x-auto border-b border-zinc-800 bg-zinc-950">
+    <div className="forge-file-tabs flex h-10 overflow-x-auto border-b border-zinc-800 bg-zinc-950">
       {files.map((file) => {
         const active = file.id === activeFileId;
 

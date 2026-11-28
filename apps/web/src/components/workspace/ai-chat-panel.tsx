@@ -96,10 +96,10 @@ export default function AIChatPanel({
 
   return (
     <aside
-      className={`${isOpen ? "flex" : "hidden"} "flex h-full w-[380px] max-w-[45vw] shrink-0 flex-col border-l border-zinc-800 bg-zinc-950"`}
+      className={`forge-ai-panel ${isOpen ? "flex" : "hidden"} "flex h-full w-[380px] max-w-[45vw] shrink-0 flex-col border-l border-zinc-800 bg-zinc-950"`}
     >
       {/* Header */}
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 px-4">
+      <div className="forge-ai-header flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 px-4">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-500/15 text-sm text-violet-300">
             ✦
@@ -122,7 +122,7 @@ export default function AIChatPanel({
       </div>
 
       {/* Messages */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <div className="forge-ai-messages flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {messages.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-4 text-center">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-500/20 bg-violet-500/10 text-2xl text-violet-300">
@@ -196,25 +196,54 @@ export default function AIChatPanel({
                         {message.activities.map((activity) => (
                           <div
                             key={activity.id}
-                            className="flex items-center gap-2 text-xs"
+                            className="flex items-start gap-2.5 rounded-lg px-2 py-2 transition hover:bg-zinc-800/40"
                           >
-                            {activity.status === "completed" ? (
-                              <span className="text-emerald-400">✓</span>
-                            ) : activity.status === "failed" ? (
-                              <span className="text-red-400">✕</span>
-                            ) : (
-                              <span className="h-2 w-2 animate-pulse rounded-full bg-violet-400" />
-                            )}
+                            {/* Status indicator */}
+                            <div className="mt-0.5 shrink-0">
+                              {activity.status === "completed" ? (
+                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500/10 text-xs text-emerald-400">
+                                  ✓
+                                </span>
+                              ) : activity.status === "failed" ? (
+                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-red-500/10 text-xs text-red-400">
+                                  ✕
+                                </span>
+                              ) : (
+                                <span className="mt-1 block h-2.5 w-2.5 animate-spin rounded-full border-2 border-violet-400 border-t-transparent" />
+                              )}
+                            </div>
 
-                            <span
-                              className={
-                                activity.status === "failed"
-                                  ? "text-red-300"
-                                  : "text-zinc-400"
-                              }
-                            >
-                              {activity.title}
-                            </span>
+                            {/* Activity title and summary */}
+                            <div className="min-w-0 flex-1">
+                              <div
+                                className={`break-words text-xs font-medium ${
+                                  activity.status === "failed"
+                                    ? "text-red-300"
+                                    : "text-zinc-200"
+                                }`}
+                              >
+                                {activity.title}
+                              </div>
+
+                              {activity.message && (
+                                <p
+                                  className={`mt-1 whitespace-pre-wrap break-words text-[11px] leading-5 ${
+                                    activity.status === "failed"
+                                      ? "text-red-400/80"
+                                      : "text-zinc-500"
+                                  }`}
+                                >
+                                  {activity.message}
+                                </p>
+                              )}
+
+                              {activity.status === "running" &&
+                                !activity.message && (
+                                  <p className="mt-1 text-[11px] text-violet-400">
+                                    Working...
+                                  </p>
+                                )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -247,7 +276,7 @@ export default function AIChatPanel({
       </div>
 
       {/* Input */}
-      <div className="shrink-0 border-t border-zinc-800 p-3">
+      <div className="forge-ai-composer shrink-0 border-t border-zinc-800 p-3">
         <form onSubmit={handleSend}>
           <div className="rounded-xl border border-zinc-700 bg-zinc-900 transition focus-within:border-violet-500/60">
             <textarea

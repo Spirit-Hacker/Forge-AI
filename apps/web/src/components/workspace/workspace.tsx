@@ -219,7 +219,7 @@ export default function Workspace({ projectId }: WorkspaceProps) {
   );
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className="forge-workspace flex h-dvh flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <WorkspaceHeader
         mainView={mainView}
         onMainViewChange={setMainView}
@@ -244,7 +244,7 @@ export default function Workspace({ projectId }: WorkspaceProps) {
         </aside>
 
         {/* Main workspace: editor OR preview */}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <main className="forge-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {mainView === "preview" ? (
             <section className="min-h-0 min-w-0 flex-1 overflow-auto hide-scrollbar">
               <PreviewPanel projectId={projectId} />

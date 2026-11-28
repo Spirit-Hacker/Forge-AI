@@ -203,7 +203,7 @@ export default function FileExplorer({
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col forge-explorer">
       {renameDialogOpen && renameNode?.file && (
         <FileDialog
           open={renameDialogOpen}
@@ -224,7 +224,7 @@ export default function FileExplorer({
           onClose={() => setCreateFileDialogOpen(false)}
         />
       )}
-      <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
+      <div className="forge-explorer-heading flex items-center justify-between border-b border-zinc-800 px-4 py-3">
         <span className="text-sm font-medium">Explorer</span>
 
         <button

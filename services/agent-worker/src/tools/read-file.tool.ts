@@ -44,6 +44,7 @@ export const readFileTool: ToolDefinition<ReadFileInput> = {
       metadata: {
         filePath: input.filePath,
       },
+      activityMessage: `Read ${input.filePath} (${content.split("\n").length} lines)`,
     };
   },
 };

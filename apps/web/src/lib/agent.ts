@@ -6,6 +6,9 @@ export interface AgentToolActivity {
   title: string;
   status: "running" | "completed" | "failed";
   timestamp: string;
+  message?: string;
+  startedAt: string;
+  completedAt?: string;
 }
 
 export interface AgentResponse {

@@ -43,6 +43,7 @@ export const deleteFileTool: ToolDefinition<DeleteFileInput> = {
       metadata: {
         filePath: input.filePath,
       },
+      activityMessage: `Deleted ${input.filePath}`,
     };
   },
 };

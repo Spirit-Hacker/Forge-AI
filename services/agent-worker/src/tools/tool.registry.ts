@@ -16,6 +16,8 @@ function getActivityTitle(toolName: string, input: unknown): string {
       ? (input as Record<string, unknown>)
       : {};
 
+  const newPath = typeof values.newPath === "string" ? values.newPath : null;
+
   const filePath = typeof values.filePath === "string" ? values.filePath : null;
 
   const directory =
@@ -27,6 +29,11 @@ function getActivityTitle(toolName: string, input: unknown): string {
 
     case "read_file":
       return filePath ? `Reading ${filePath}` : "Reading project file";
+
+    case "rename_file":
+      return filePath && newPath
+        ? `Renaming ${filePath}`
+        : "Renaming project file";
 
     case "write_file":
       return filePath ? `Writing ${filePath}` : "Writing project file";
@@ -103,7 +110,7 @@ export class ToolRegistry {
         ...activity,
         status: result.success ? "completed" : "failed",
         completedAt: new Date().toISOString(),
-        message: result.content,
+        message: result.activityMessage,
       });
 
       return result;
@@ -115,12 +122,13 @@ export class ToolRegistry {
         ...activity,
         status: "failed",
         completedAt: new Date().toISOString(),
-        message,
+        message: message.slice(0, 200),
       });
 
       return {
         success: false,
         content: message,
+        activityMessage: message.slice(0, 200),
       };
     }
   }

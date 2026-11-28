@@ -32,5 +32,6 @@ export interface ToolDefinition<TInput = unknown> {
 export interface ToolResult {
   success: boolean;
   content: string;
+  activityMessage?: string;
   metadata?: Record<string, unknown>;
 }

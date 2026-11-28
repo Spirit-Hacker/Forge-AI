@@ -71,6 +71,7 @@ export const runCommandTool: ToolDefinition<RunCommandInput> = {
       success:
         !result.timedOut && result.status === "exited" && result.exitCode === 0,
       content: output,
+      activityMessage: output,
       metadata: {
         processId: result.processId,
         status: result.status,

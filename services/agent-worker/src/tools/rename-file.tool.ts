@@ -53,6 +53,7 @@ export const renameFileTool: ToolDefinition<RenameFileInput> = {
         filePath: input.filePath,
         newPath: input.newPath,
       },
+      activityMessage: `Renamed ${input.filePath} to ${input.newPath}`,
     };
   },
 };

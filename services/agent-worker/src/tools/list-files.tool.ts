@@ -40,6 +40,7 @@ export const listFilesTool: ToolDefinition<ListFilesInput> = {
     return {
       success: true,
       content: JSON.stringify(files),
+      activityMessage: `Found ${files.length} project items in ${input.directory}`,
     };
   },
 };
