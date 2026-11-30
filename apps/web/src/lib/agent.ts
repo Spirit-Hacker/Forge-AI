@@ -147,6 +147,7 @@ export async function streamAgentCode(
   projectId: string,
   message: string,
   onFileEvent: (event: FileGenerationEvent) => void,
+  onActivity: (activity: AgentToolActivity) => void,
 ): Promise<AgentResponse> {
   const response = await apiStream(`/api/agent/${projectId}/run/code-stream`, {
     method: "POST",
@@ -179,6 +180,8 @@ export async function streamAgentCode(
 
     if (eventName === "file") {
       onFileEvent(data as FileGenerationEvent);
+    } else if (eventName === "activity") {
+      onActivity(data as AgentToolActivity);
     } else if (eventName === "complete") {
       result = data as AgentResponse;
     } else if (eventName === "error") {

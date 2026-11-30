@@ -123,61 +123,50 @@ export default function AIChatPanel({
     setSending(true);
 
     try {
-      // const response = await streamAgentMessage(
-      //   projectId,
-      //   message,
-      //   (activity: AgentToolActivity) => {
-      //     setMessages((current) =>
-      //       current.map((item) => {
-      //         if (item.id !== assistantMessageId) {
-      //           return item;
-      //         }
-
-      //         const existingActivities = item.activities ?? [];
-
-      //         const activityExists = existingActivities.some(
-      //           (existing) => existing.id === activity.id,
-      //         );
-
-      //         return {
-      //           ...item,
-      //           activities: activityExists
-      //             ? existingActivities.map((existing) =>
-      //                 existing.id === activity.id ? activity : existing,
-      //               )
-      //             : [...existingActivities, activity],
-      //         };
-      //       }),
-      //     );
-      //   },
-      // );
-
       const response = await streamAgentCode(
         projectId,
         message,
         onFileGeneration,
+        (activity: AgentToolActivity) => {
+          setMessages((current) =>
+            current.map((item) => {
+              if (item.id !== assistantMessageId) {
+                return item;
+              }
+
+              const existingActivities = item.activities ?? [];
+
+              const activityIndex = existingActivities.findIndex(
+                (existing) => existing.id === activity.id,
+              );
+
+              const updatedActivities =
+                activityIndex === -1
+                  ? [...existingActivities, activity]
+                  : existingActivities.map((existing) =>
+                      existing.id === activity.id ? activity : existing,
+                    );
+
+              return {
+                ...item,
+                activities: updatedActivities,
+              };
+            }),
+          );
+        },
       );
 
-      const assistantMessage: ChatMessage = {
-        id: createMessageId(),
-        role: "assistant",
-        content: response.message,
-        activities: response.activities,
-      };
-
-      setMessages((current) => [...current, assistantMessage]);
-
-      // setMessages((current) =>
-      //   current.map((item) =>
-      //     item.id === assistantMessageId
-      //       ? {
-      //           ...item,
-      //           content: response.message,
-      //           activities: response.activities,
-      //         }
-      //       : item,
-      //   ),
-      // );
+      setMessages((current) =>
+        current.map((item) =>
+          item.id === assistantMessageId
+            ? {
+                ...item,
+                content: response.message,
+                activities: response.activities,
+              }
+            : item,
+        ),
+      );
     } catch (error) {
       setMessages((current) =>
         current.map((item) =>

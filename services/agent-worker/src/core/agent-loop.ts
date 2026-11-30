@@ -110,12 +110,6 @@ export async function runAgentLoop(
   let outputTokens = 0;
 
   for (let round = 0; round < maxRounds; round++) {
-    // const response = await provider.createMessage({
-    //   system: systemPrompt,
-    //   messages,
-    //   tools: tools.getProviderTools(),
-    // });
-
     const streamedToolInputs = new Map<
       number,
       {
@@ -139,6 +133,7 @@ export async function runAgentLoop(
         // Text deltas can be connected to chat streaming later.
       },
       (delta) => {
+        console.log("OUTPUT OF DEALTA: ", delta);
         const state = streamedToolInputs.get(delta.index) ?? {
           json: "",
           emittedContent: "",

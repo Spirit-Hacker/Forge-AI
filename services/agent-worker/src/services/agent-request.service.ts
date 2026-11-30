@@ -35,6 +35,7 @@ export class AgentRequestService {
     input: AgentRequest,
     accessToken: string,
     onFileGeneration?: FileGenerationListener,
+    onToolActivity?: AgentActivityListener,
   ): Promise<AgentResponse> {
     const provider = getLLMProvider();
 
@@ -55,6 +56,7 @@ export class AgentRequestService {
       userMessage: input.message,
       onToolActivity: (activity) => {
         console.log("[Agent Tool Activity]", activity);
+        onToolActivity?.(activity);
       },
       onFileGeneration,
     });

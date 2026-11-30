@@ -226,6 +226,9 @@ export async function handleAgentCodeStreamRequest(
       (event) => {
         sendEvent("file", event);
       },
+      (activity) => {
+        sendEvent("activity", activity);
+      },
     );
 
     sendEvent("complete", result);
