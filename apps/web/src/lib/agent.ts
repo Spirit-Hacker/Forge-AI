@@ -25,6 +25,74 @@ interface AgentApiResponse {
   data: AgentResponse;
 }
 
+export interface PersistedChatMessage {
+  id: string;
+  role: "USER" | "ASSISTANT";
+  content: string;
+  status: "PENDING" | "COMPLETED" | "FAILED";
+  activities: AgentToolActivity[] | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ProjectConversationResponse {
+  data: {
+    id: string;
+    messages: PersistedChatMessage[];
+  };
+}
+
+interface CreateConversationTurnResponse {
+  data: {
+    conversationId: string;
+    userMessage: PersistedChatMessage;
+    assistantMessage: PersistedChatMessage;
+  };
+}
+
+export async function getProjectConversation(projectId: string) {
+  const response = await api<ProjectConversationResponse>(
+    `/api/agent/${projectId}/conversation`,
+  );
+
+  return response.data;
+}
+
+export async function createConversationTurn(
+  projectId: string,
+  message: string,
+) {
+  const response = await api<CreateConversationTurnResponse>(
+    `/api/agent/${projectId}/conversation/turns`,
+    {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    },
+  );
+
+  return response.data;
+}
+
+export async function updateConversationMessage(
+  projectId: string,
+  messageId: string,
+  input: {
+    content: string;
+    status: "COMPLETED" | "FAILED";
+    activities?: AgentToolActivity[];
+  },
+) {
+  const response = await api<{ data: PersistedChatMessage }>(
+    `/api/agent/${projectId}/conversation/messages/${messageId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+
+  return response.data;
+}
+
 export async function sendAgentMessage(
   projectId: string,
   message: string,

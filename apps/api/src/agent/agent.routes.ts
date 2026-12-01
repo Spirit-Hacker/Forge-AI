@@ -7,6 +7,11 @@ import {
   streamAgentCodeController,
   streamAgentController,
 } from "./agent.controller.js";
+import {
+  createConversationTurnController,
+  getConversationController,
+  updateConversationMessageController,
+} from "./conversation.controller.js";
 
 const router = Router();
 
@@ -17,6 +22,18 @@ router.post("/:projectId/stream", asyncHandler(streamAgentController));
 router.post(
   "/:projectId/run/code-stream",
   asyncHandler(streamAgentCodeController),
+);
+
+router.get("/:projectId/conversation", asyncHandler(getConversationController));
+
+router.post(
+  "/:projectId/conversation/turns",
+  asyncHandler(createConversationTurnController),
+);
+
+router.patch(
+  "/:projectId/conversation/messages/:messageId",
+  asyncHandler(updateConversationMessageController),
 );
 
 export default router;

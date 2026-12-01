@@ -16,6 +16,17 @@ enum AgentTaskStatus {
   CANCELLED
 }
 
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum ChatMessageStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
 model AgentTask {
   id String @id @default(cuid())
 
@@ -93,6 +104,8 @@ model Project {
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   agentTasks AgentTask[]
+
+  projectConversation ProjectConversation?
 
   @@index([userId])
   @@index([provisioningStatus])
@@ -197,4 +210,32 @@ model SnapshotFile {
 
   @@unique([snapshotId, fileId])
   @@index([snapshotId])
+}
+
+model ProjectConversation {
+  id        String @id @default(cuid())
+  projectId String @unique
+
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ChatMessage {
+  id             String @id @default(cuid())
+  conversationId String
+
+  role       ChatMessageRole
+  content    String            @db.Text
+  status     ChatMessageStatus @default(COMPLETED)
+  activities Json?
+
+  conversation ProjectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([conversationId, createdAt])
 }

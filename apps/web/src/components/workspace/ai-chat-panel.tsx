@@ -6,6 +6,10 @@ import {
   AgentToolActivity,
   streamAgentCode,
   FileGenerationEvent,
+  PersistedChatMessage,
+  getProjectConversation,
+  createConversationTurn,
+  updateConversationMessage,
 } from "@/lib/agent";
 
 interface AIChatPanelProps {
@@ -20,10 +24,36 @@ type ChatMessage = {
   role: "user" | "assistant" | "error";
   content: string;
   activities?: AgentToolActivity[];
+  status?: "PENDING" | "COMPLETED" | "FAILED";
 };
 
 function createMessageId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function mapPersistedMessage(
+  message: PersistedChatMessage,
+  showInterrupted = false,
+): ChatMessage {
+  const interrupted =
+    showInterrupted &&
+    message.role === "ASSISTANT" &&
+    message.status === "PENDING";
+
+  return {
+    id: message.id,
+    role:
+      message.status === "FAILED" || interrupted
+        ? "error"
+        : (message.role.toLowerCase() as "user" | "assistant"),
+
+    content: interrupted
+      ? "This response was interrupted before completion. You can continue by sending another message."
+      : message.content,
+
+    activities: message.activities ?? [],
+    status: message.status,
+  };
 }
 
 export default function AIChatPanel({
@@ -39,6 +69,51 @@ export default function AIChatPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const [loadingHistory, setLoadingHistory] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadConversation() {
+      setLoadingHistory(true);
+
+      try {
+        const conversation = await getProjectConversation(projectId);
+
+        if (!cancelled) {
+          setMessages(
+            conversation.messages.map((message) =>
+              mapPersistedMessage(message, true),
+            ),
+          );
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setMessages([
+            {
+              id: createMessageId(),
+              role: "error",
+              content:
+                error instanceof Error
+                  ? error.message
+                  : "Unable to load conversation history.",
+            },
+          ]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingHistory(false);
+        }
+      }
+    }
+
+    void loadConversation();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
       behavior: "smooth",
@@ -46,142 +121,126 @@ export default function AIChatPanel({
     });
   }, [messages, sending]);
 
-  // async function handleSend(event?: FormEvent<HTMLFormElement>) {
-  //   event?.preventDefault();
-
-  //   const message = input.trim();
-
-  //   if (!message || sending) {
-  //     return;
-  //   }
-
-  //   const userMessage: ChatMessage = {
-  //     id: createMessageId(),
-  //     role: "user",
-  //     content: message,
-  //   };
-
-  //   setMessages((current) => [...current, userMessage]);
-  //   setInput("");
-  //   setSending(true);
-
-  //   try {
-  //     const response = await sendAgentMessage(projectId, message);
-
-  //     const assistantMessage: ChatMessage = {
-  //       id: createMessageId(),
-  //       role: "assistant",
-  //       content: response.message,
-  //       activities: response.activities,
-  //     };
-
-  //     setMessages((current) => [...current, assistantMessage]);
-  //   } catch (error) {
-  //     const errorMessage: ChatMessage = {
-  //       id: createMessageId(),
-  //       role: "error",
-  //       content:
-  //         error instanceof Error
-  //           ? error.message
-  //           : "Something went wrong while contacting Forge AI.",
-  //     };
-
-  //     setMessages((current) => [...current, errorMessage]);
-  //   } finally {
-  //     setSending(false);
-  //     textareaRef.current?.focus();
-  //   }
-  // }
-
   async function handleSend(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
 
     const message = input.trim();
 
-    if (!message || sending) {
+    if (!message || sending || loadingHistory) {
       return;
     }
-
-    const userMessage: ChatMessage = {
-      id: createMessageId(),
-      role: "user",
-      content: message,
-    };
-
-    const assistantMessageId = createMessageId();
-
-    const assistantMessage: ChatMessage = {
-      id: assistantMessageId,
-      role: "assistant",
-      content: "",
-      activities: [],
-    };
-
-    setMessages((current) => [...current, userMessage, assistantMessage]);
 
     setInput("");
     setSending(true);
 
+    let assistantMessageId: string | null = null;
+    let latestActivities: AgentToolActivity[] = [];
+
     try {
+      // Persist the user message and create a pending assistant message.
+      const turn = await createConversationTurn(projectId, message);
+
+      assistantMessageId = turn.assistantMessage.id;
+
+      setMessages((current) => [
+        ...current,
+        mapPersistedMessage(turn.userMessage),
+        mapPersistedMessage(turn.assistantMessage),
+      ]);
+
       const response = await streamAgentCode(
         projectId,
         message,
         onFileGeneration,
         (activity: AgentToolActivity) => {
+          const activityIndex = latestActivities.findIndex(
+            (existing) => existing.id === activity.id,
+          );
+
+          if (activityIndex === -1) {
+            latestActivities = [...latestActivities, activity];
+          } else {
+            latestActivities = latestActivities.map((existing) =>
+              existing.id === activity.id ? activity : existing,
+            );
+          }
+
           setMessages((current) =>
             current.map((item) => {
               if (item.id !== assistantMessageId) {
                 return item;
               }
 
-              const existingActivities = item.activities ?? [];
-
-              const activityIndex = existingActivities.findIndex(
-                (existing) => existing.id === activity.id,
-              );
-
-              const updatedActivities =
-                activityIndex === -1
-                  ? [...existingActivities, activity]
-                  : existingActivities.map((existing) =>
-                      existing.id === activity.id ? activity : existing,
-                    );
-
               return {
                 ...item,
-                activities: updatedActivities,
+                activities: latestActivities,
               };
             }),
           );
         },
       );
 
+      // Persist the completed assistant response.
+      await updateConversationMessage(projectId, assistantMessageId, {
+        content: response.message,
+        status: "COMPLETED",
+        activities: response.activities,
+      });
+
       setMessages((current) =>
         current.map((item) =>
           item.id === assistantMessageId
             ? {
                 ...item,
+                role: "assistant",
                 content: response.message,
                 activities: response.activities,
+                status: "COMPLETED",
               }
             : item,
         ),
       );
     } catch (error) {
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === assistantMessageId
-            ? {
-                ...item,
-                role: "error",
-                content:
-                  error instanceof Error
-                    ? error.message
-                    : "Something went wrong while contacting Forge AI.",
-              }
-            : item,
-        ),
-      );
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while contacting Forge AI.";
+
+      if (assistantMessageId) {
+        try {
+          await updateConversationMessage(projectId, assistantMessageId, {
+            content: errorMessage,
+            status: "FAILED",
+            activities: latestActivities,
+          });
+        } catch (persistenceError) {
+          console.error("Failed to persist assistant error:", persistenceError);
+        }
+
+        setMessages((current) =>
+          current.map((item) =>
+            item.id === assistantMessageId
+              ? {
+                  ...item,
+                  role: "error",
+                  content: errorMessage,
+                  activities: latestActivities,
+                  status: "FAILED",
+                }
+              : item,
+          ),
+        );
+      } else {
+        // The turn could not be created in the database.
+        setMessages((current) => [
+          ...current,
+          {
+            id: createMessageId(),
+            role: "error",
+            content: errorMessage,
+          },
+        ]);
+      }
     } finally {
       setSending(false);
       textareaRef.current?.focus();
@@ -221,6 +280,12 @@ export default function AIChatPanel({
           ×
         </button>
       </div>
+
+      {loadingHistory && (
+        <div className="py-3 text-center text-xs text-zinc-500">
+          Loading conversation...
+        </div>
+      )}
 
       {/* Messages */}
       <div className="forge-ai-messages flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -286,7 +351,7 @@ export default function AIChatPanel({
                       {isError ? "ERROR" : "FORGE AI"}
                     </div>
                   )}
-                  {message.role === "assistant" &&
+                  {message.role !== "user" &&
                     message.activities &&
                     message.activities.length > 0 && (
                       <div className="mb-3 space-y-2 border-b border-zinc-700/70 pb-3">
@@ -385,7 +450,7 @@ export default function AIChatPanel({
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={sending}
+              disabled={sending || loadingHistory}
               rows={3}
               placeholder="Ask Forge AI anything..."
               className="max-h-36 min-h-[76px] w-full resize-none bg-transparent px-3 py-3 text-xs leading-5 text-zinc-200 outline-none placeholder:text-zinc-600 disabled:opacity-50"
@@ -398,7 +463,7 @@ export default function AIChatPanel({
 
               <button
                 type="submit"
-                disabled={!input.trim() || sending}
+                disabled={!input.trim() || sending || loadingHistory}
                 className="flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-medium text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {sending ? "Sending..." : "Send"}
