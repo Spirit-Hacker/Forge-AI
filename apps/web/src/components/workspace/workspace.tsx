@@ -25,6 +25,7 @@ type MainView = "code" | "preview";
 
 export default function Workspace({ projectId }: WorkspaceProps) {
   const generationTabIds = useRef(new Map<string, string>());
+  const generationOriginalContents = useRef(new Map<string, string>());
   const [loadingFile, setLoadingFile] = useState(false);
   const [saving, setSaving] = useState(false);
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
@@ -220,153 +221,13 @@ export default function Workspace({ projectId }: WorkspaceProps) {
     [projectId],
   );
 
-  // const handleFileGeneration = useCallback(
-  //   async (event: FileGenerationEvent) => {
-  //     const temporaryId = `generating:${event.toolId}`;
-
-  //     if (event.type === "started") {
-  //       setMainView("code");
-
-  //       setOpenFiles((current) => {
-  //         const existing = current.find((file) => file.path === event.filePath);
-
-  //         if (existing) {
-  //           setActiveFileId(existing.id);
-
-  //           return current.map((file) =>
-  //             file.id === existing.id
-  //               ? {
-  //                   ...file,
-  //                   content: "",
-  //                   dirty: true,
-  //                   generating: true,
-  //                   generationError: undefined,
-  //                 }
-  //               : file,
-  //           );
-  //         }
-
-  //         const newFile: OpenFile = {
-  //           id: temporaryId,
-  //           projectId,
-  //           path: event.filePath,
-  //           content: "",
-  //           version: 0,
-  //           dirty: true,
-  //           generating: true,
-  //           temporary: true,
-  //         };
-
-  //         setActiveFileId(temporaryId);
-
-  //         return [...current, newFile];
-  //       });
-
-  //       return;
-  //     }
-
-  //     if (event.type === "delta") {
-  //       setOpenFiles((current) =>
-  //         current.map((file) =>
-  //           file.id === temporaryId
-  //             ? {
-  //                 ...file,
-  //                 content: file.content + (event.content ?? ""),
-  //               }
-  //             : file,
-  //         ),
-  //       );
-
-  //       return;
-  //     }
-
-  //     if (event.type === "failed") {
-  //       setOpenFiles((current) =>
-  //         current.map((file) =>
-  //           file.id === temporaryId
-  //             ? {
-  //                 ...file,
-  //                 generating: false,
-  //                 generationError: event.message ?? "Generation failed",
-  //               }
-  //             : file,
-  //         ),
-  //       );
-
-  //       return;
-  //     }
-
-  //     if (event.type === "completed") {
-  //       try {
-  //         const projectFiles = await getProjectFiles(projectId);
-
-  //         const matchingFile = projectFiles.find(
-  //           (file) => file.path === event.filePath,
-  //         );
-
-  //         if (!matchingFile) {
-  //           throw new Error(
-  //             `Generated file was not found after saving: ${event.filePath}`,
-  //           );
-  //         }
-
-  //         const savedFile = await getProjectFile(projectId, matchingFile.id);
-
-  //         setOpenFiles((current) => {
-  //           const withoutTemporary = current.filter(
-  //             (file) => file.id !== temporaryId,
-  //           );
-
-  //           const existingIndex = withoutTemporary.findIndex(
-  //             (file) => file.id === savedFile.id,
-  //           );
-
-  //           const reconciledFile: OpenFile = {
-  //             id: savedFile.id,
-  //             projectId: savedFile.projectId,
-  //             path: savedFile.path,
-  //             content: savedFile.content,
-  //             version: savedFile.currentVersion.version,
-  //             dirty: false,
-  //             generating: false,
-  //           };
-
-  //           if (existingIndex !== -1) {
-  //             return withoutTemporary.map((file) =>
-  //               file.id === savedFile.id ? reconciledFile : file,
-  //             );
-  //           }
-
-  //           return [...withoutTemporary, reconciledFile];
-  //         });
-
-  //         setActiveFileId(savedFile.id);
-  //       } catch (error) {
-  //         console.error("Failed to reconcile generated file:", error);
-
-  //         setOpenFiles((current) =>
-  //           current.map((file) =>
-  //             file.id === temporaryId
-  //               ? {
-  //                   ...file,
-  //                   generating: false,
-  //                   generationError:
-  //                     error instanceof Error
-  //                       ? error.message
-  //                       : "Failed to load saved file",
-  //                 }
-  //               : file,
-  //           ),
-  //         );
-  //       }
-  //     }
-  //   },
-  //   [projectId],
-  // );
-
   const handleFileGeneration = useCallback(
     async (event: FileGenerationEvent) => {
       const temporaryId = `generating:${event.toolId}`;
+
+      if (event.operation === "update" && event.content !== undefined) {
+        generationOriginalContents.current.set(event.toolId, event.content);
+      }
 
       if (event.type === "started") {
         setMainView("code");
@@ -388,7 +249,7 @@ export default function Workspace({ projectId }: WorkspaceProps) {
               file.id === tabId
                 ? {
                     ...file,
-                    content: "",
+                    content: event.content ?? "",
                     dirty: true,
                     generating: true,
                     generationError: undefined,
@@ -423,7 +284,10 @@ export default function Workspace({ projectId }: WorkspaceProps) {
             file.id === tabId
               ? {
                   ...file,
-                  content: file.content + (event.content ?? ""),
+                  content:
+                    event.operation === "update"
+                      ? (event.content ?? file.content)
+                      : file.content + (event.content ?? ""),
                 }
               : file,
           ),
@@ -433,6 +297,11 @@ export default function Workspace({ projectId }: WorkspaceProps) {
       }
 
       if (event.type === "failed") {
+        const originalContent = generationOriginalContents.current.get(
+          event.toolId,
+        );
+
+        generationOriginalContents.current.delete(event.toolId);
         generationTabIds.current.delete(event.toolId);
 
         setOpenFiles((current) =>
@@ -440,6 +309,8 @@ export default function Workspace({ projectId }: WorkspaceProps) {
             file.id === tabId
               ? {
                   ...file,
+                  content: originalContent ?? file.content,
+                  dirty: event.operation === "update" ? false : file.dirty,
                   generating: false,
                   generationError: event.message ?? "Generation failed",
                 }
@@ -465,22 +336,35 @@ export default function Workspace({ projectId }: WorkspaceProps) {
           const savedFile = await getProjectFile(projectId, matchingFile.id);
 
           setOpenFiles((current) => {
+            const dirtyExistingFile = current.find(
+              (file) =>
+                file.id === savedFile.id && file.dirty && file.id !== tabId,
+            );
+
+            const reconciledFile: OpenFile = {
+              id: dirtyExistingFile ? tabId : savedFile.id,
+              projectId: savedFile.projectId,
+              path: savedFile.path,
+              content: savedFile.content,
+              version: savedFile.currentVersion.version,
+              dirty: false,
+              generating: false,
+              temporary: Boolean(dirtyExistingFile),
+            };
+
+            if (dirtyExistingFile) {
+              // Keep the user's unsaved buffer untouched.
+              // Keep the AI-generated result in its separate temporary tab.
+              return current.map((file) =>
+                file.id === tabId ? reconciledFile : file,
+              );
+            }
+
             const withoutTemporary = current.filter(
               (file) => file.id !== tabId && file.id !== savedFile.id,
             );
 
-            return [
-              ...withoutTemporary,
-              {
-                id: savedFile.id,
-                projectId: savedFile.projectId,
-                path: savedFile.path,
-                content: savedFile.content,
-                version: savedFile.currentVersion.version,
-                dirty: false,
-                generating: false,
-              },
-            ];
+            return [...withoutTemporary, reconciledFile];
           });
 
           setActiveFileId(savedFile.id);
@@ -503,6 +387,7 @@ export default function Workspace({ projectId }: WorkspaceProps) {
           console.error("Generated file reconciliation failed:", error);
         } finally {
           generationTabIds.current.delete(event.toolId);
+          generationOriginalContents.current.delete(event.toolId);
         }
       }
     },

@@ -44,6 +44,51 @@ type FileGenerationListener = (event: FileGenerationEvent) => void;
 
 const DEFAULT_MAX_ROUNDS = 10;
 
+function extractJsonStringState(
+  json: string,
+  key: string,
+): { value: string; complete: boolean } | null {
+  const pattern = new RegExp(`"${key}"\\s*:\\s*"`);
+  const match = pattern.exec(json);
+
+  if (!match) return null;
+
+  const start = match.index + match[0].length;
+  const remaining = json.slice(start);
+
+  let escaped = false;
+  let raw = "";
+  let complete = false;
+
+  for (const character of remaining) {
+    if (!escaped && character === '"') {
+      complete = true;
+      break;
+    }
+
+    raw += character;
+
+    if (escaped) {
+      escaped = false;
+    } else if (character === "\\") {
+      escaped = true;
+    }
+  }
+
+  for (let end = raw.length; end >= 0; end--) {
+    try {
+      return {
+        value: JSON.parse(`"${raw.slice(0, end)}"`) as string,
+        complete,
+      };
+    } catch {
+      // Decode the longest valid prefix.
+    }
+  }
+
+  return { value: "", complete };
+}
+
 function extractPartialJsonString(json: string, key: string): string | null {
   const keyPattern = new RegExp(`"${key}"\\s*:\\s*"`);
   const match = keyPattern.exec(json);
@@ -110,18 +155,20 @@ export async function runAgentLoop(
   let outputTokens = 0;
 
   for (let round = 0; round < maxRounds; round++) {
-    const streamedToolInputs = new Map<
-      number,
-      {
-        id?: string;
-        name?: string;
-        json: string;
-        filePath?: string;
-        emittedContent: string;
-        operation: "create" | "update";
-        started: boolean;
-      }
-    >();
+    type StreamedToolInput = {
+      id?: string;
+      name?: string;
+      json: string;
+      filePath?: string;
+      emittedContent: string;
+      operation: "create" | "update";
+      started: boolean;
+      oldText?: string;
+      oldTextComplete: boolean;
+      baseContentPromise?: Promise<string>;
+      processing: Promise<void>;
+    };
+    const streamedToolInputs = new Map<number, StreamedToolInput>();
 
     const response = await provider.streamMessage(
       {
@@ -133,12 +180,13 @@ export async function runAgentLoop(
         // Text deltas can be connected to chat streaming later.
       },
       (delta) => {
-        console.log("OUTPUT OF DEALTA: ", delta);
         const state = streamedToolInputs.get(delta.index) ?? {
           json: "",
           emittedContent: "",
           operation: "create" as const,
           started: false,
+          oldTextComplete: false,
+          processing: Promise.resolve(),
         };
 
         if (delta.id) state.id = delta.id;
@@ -146,6 +194,7 @@ export async function runAgentLoop(
 
         state.json += delta.partialJson;
 
+        // WRITE FILE: stream newly generated file content.
         if (state.name === "write_file") {
           const filePath = extractPartialJsonString(state.json, "filePath");
 
@@ -185,15 +234,106 @@ export async function runAgentLoop(
                 type: "delta",
                 toolId: state.id ?? `tool-${delta.index}`,
                 filePath: state.filePath!,
-                operation: state.operation,
+                operation: "create",
                 content: contentDelta,
               });
             }
           }
         }
 
+        // EDIT FILE: stream the complete resulting file.
+        if (state.name === "edit_file") {
+          state.operation = "update";
+
+          const filePath = extractPartialJsonString(state.json, "filePath");
+
+          if (filePath) {
+            state.filePath = filePath;
+          }
+
+          const oldTextState = extractJsonStringState(state.json, "oldText");
+
+          if (oldTextState) {
+            state.oldText = oldTextState.value;
+            state.oldTextComplete = oldTextState.complete;
+          }
+
+          const newTextState = extractPartialJsonString(state.json, "newText");
+
+          if (
+            state.filePath &&
+            state.oldTextComplete &&
+            state.oldText !== undefined &&
+            newTextState !== null
+          ) {
+            if (!state.baseContentPromise) {
+              state.baseContentPromise = context.workspace.readFile(
+                context.project,
+                state.filePath,
+              );
+            }
+
+            // Preserve the order of streamed updates while the base file loads.
+            state.processing = state.processing
+              .then(async () => {
+                const originalContent = await state.baseContentPromise!;
+
+                const firstIndex = originalContent.indexOf(state.oldText!);
+
+                if (firstIndex === -1) {
+                  return;
+                }
+
+                const secondIndex = originalContent.indexOf(
+                  state.oldText!,
+                  firstIndex + state.oldText!.length,
+                );
+
+                if (secondIndex !== -1) {
+                  return;
+                }
+
+                const updatedContent =
+                  originalContent.slice(0, firstIndex) +
+                  newTextState +
+                  originalContent.slice(firstIndex + state.oldText!.length);
+
+                if (!state.started) {
+                  state.started = true;
+
+                  input.onFileGeneration?.({
+                    type: "started",
+                    toolId: state.id ?? `tool-${delta.index}`,
+                    filePath: state.filePath!,
+                    operation: "update",
+                    content: originalContent,
+                  });
+                }
+
+                if (updatedContent !== state.emittedContent) {
+                  state.emittedContent = updatedContent;
+
+                  input.onFileGeneration?.({
+                    type: "delta",
+                    toolId: state.id ?? `tool-${delta.index}`,
+                    filePath: state.filePath!,
+                    operation: "update",
+                    content: updatedContent,
+                  });
+                }
+              })
+              .catch((error) => {
+                console.error("Failed to prepare streamed file edit:", error);
+              });
+          }
+        }
+
         streamedToolInputs.set(delta.index, state);
       },
+    );
+
+    await Promise.all(
+      Array.from(streamedToolInputs.values()).map((state) => state.processing),
     );
 
     inputTokens += response.usage.inputTokens;
@@ -250,7 +390,7 @@ export async function runAgentLoop(
         },
       );
 
-      if (toolCall.name === "write_file") {
+      if (toolCall.name === "write_file" || toolCall.name === "edit_file") {
         const streamedState = Array.from(streamedToolInputs.values()).find(
           (state) => state.id === toolCall.id,
         );
