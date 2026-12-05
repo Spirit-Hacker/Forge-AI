@@ -4,6 +4,14 @@ export interface ExecResult {
   exitCode: number;
 }
 
+export interface RuntimeIdentity {
+  provider: "docker" | "kubernetes";
+  id: string;
+  namespace?: string;
+  podName?: string;
+  containerName?: string;
+}
+
 export interface ExecutionEnvironment {
   start(): Promise<void>;
 
@@ -14,4 +22,6 @@ export interface ExecutionEnvironment {
   isRunning(): Promise<boolean>;
 
   getContainerId(): string | null;
+
+  getRuntimeIdentity(): RuntimeIdentity | null;
 }

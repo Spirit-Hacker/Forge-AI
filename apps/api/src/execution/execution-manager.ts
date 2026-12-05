@@ -1,4 +1,4 @@
-import { DockerExecutionEnvironment } from "./docker-execution-environment.js";
+import { createExecutionEnvironment } from "./execution-environment.factory.js";
 import type { ExecutionEnvironment } from "./execution-environment.js";
 
 interface ExecutionSession {
@@ -15,7 +15,6 @@ class ExecutionManager {
     projectId: string,
     workspacePath: string,
   ): Promise<ExecutionEnvironment> {
-    // Reuse an environment if another caller is already creating it.
     const pending = this.pending.get(projectId);
 
     if (pending) {
@@ -51,7 +50,7 @@ class ExecutionManager {
       this.sessions.delete(projectId);
     }
 
-    const environment = new DockerExecutionEnvironment({
+    const environment = createExecutionEnvironment({
       projectId,
       workspacePath,
     });
@@ -67,14 +66,13 @@ class ExecutionManager {
   }
 
   async close(projectId: string): Promise<void> {
-    // Wait for startup to finish before attempting cleanup.
     const pending = this.pending.get(projectId);
 
     if (pending) {
       try {
         await pending;
       } catch {
-        // Startup failed; there may be nothing to close.
+        // Startup failed; nothing to clean up.
       }
     }
 
