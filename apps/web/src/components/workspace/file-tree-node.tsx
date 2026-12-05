@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import type { FileTreeNode } from "@/types/file-tree";
+import FileIcon from "./file-icon";
 
 interface FileTreeNodeProps {
   node: FileTreeNode;
@@ -27,13 +28,21 @@ export default function FileTreeNodeComponent({
     return (
       <div>
         <button
+          type="button"
           onClick={() => setExpanded((value) => !value)}
-          className="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-sm text-zinc-400 hover:bg-zinc-900 hover:text-white"
+          onContextMenu={(event) => {
+            event.preventDefault();
+            onContextMenu(event, node);
+          }}
+          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-zinc-400 transition-colors hover:bg-white/[0.045] hover:text-zinc-100"
           style={{ paddingLeft }}
+          aria-expanded={expanded}
         >
-          <span className="w-4 text-xs">{expanded ? "▼" : "▶"}</span>
+          <span className="w-3 shrink-0 text-[9px] text-zinc-600">
+            {expanded ? "▼" : "▶"}
+          </span>
 
-          <span>{expanded ? "📂" : "📁"}</span>
+          <FileIcon fileName={node.name} isFolder expanded={expanded} />
 
           <span className="truncate">{node.name}</span>
         </button>
@@ -57,6 +66,7 @@ export default function FileTreeNodeComponent({
 
   return (
     <button
+      type="button"
       onClick={() => {
         if (node.file) {
           onSelectFile(node.file.id);
@@ -66,16 +76,15 @@ export default function FileTreeNodeComponent({
         event.preventDefault();
         onContextMenu(event, node);
       }}
-      className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm ${
+      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ${
         selected
-          ? "bg-zinc-800 text-white"
-          : "text-zinc-400 hover:bg-zinc-900 hover:text-white"
+          ? "border border-amber-500/15 bg-amber-500/[0.09] text-amber-200"
+          : "border border-transparent text-zinc-400 hover:bg-white/[0.045] hover:text-zinc-100"
       }`}
-      style={{ paddingLeft }}
+      style={{ paddingLeft: paddingLeft + 15 }}
+      title={node.path}
     >
-      <span className="w-4" />
-
-      <span>📄</span>
+      <FileIcon fileName={node.name} />
 
       <span className="truncate">{node.name}</span>
     </button>

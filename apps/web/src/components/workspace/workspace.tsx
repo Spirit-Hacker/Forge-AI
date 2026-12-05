@@ -16,6 +16,7 @@ import PreviewPanel from "./preview-panel";
 import AIChatPanel from "./ai-chat-panel";
 import { WorkspaceEvent } from "@/hooks/use-workspace-events";
 import type { FileGenerationEvent } from "@/lib/agent";
+import { getEditorLanguage } from "@/lib/editor-language";
 
 interface WorkspaceProps {
   projectId: string;
@@ -483,7 +484,7 @@ export default function Workspace({ projectId }: WorkspaceProps) {
                     <div className="min-h-0 flex-1 overflow-hidden">
                       <CodeEditor
                         value={activeFile.content}
-                        language="typescript"
+                        language={getEditorLanguage(activeFile.path)}
                         onChange={handleEditorChange}
                       />
                     </div>
