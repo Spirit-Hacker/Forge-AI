@@ -22,6 +22,10 @@ const envSchema = z.object({
 
   AGENT_WORKER_URL: z.string().url().default("http://localhost:4001"),
   AGENT_WORKER_SECRET: z.string().min(32),
+
+  SANDBOX_INTERNAL_SECRET: z.string().min(32),
+  SANDBOX_BASE_URL: z.string().url().default("http://localhost:4003"),
+  SANDBOX_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
 });
 
 export const env = envSchema.parse(process.env);

@@ -2,6 +2,7 @@ import express from "express";
 
 import { internalAuth } from "./auth.js";
 import workspaceRoutes from "./workspace/workspace.routes.js";
+import { config } from "./config.js";
 
 const app = express();
 
@@ -23,7 +24,7 @@ app.use(
   "/workspace",
   express.raw({
     type: "application/octet-stream",
-    limit: "5mb",
+    limit: config.maxFileSizeBytes,
   }),
   workspaceRoutes,
 );
