@@ -70,6 +70,21 @@ enum ProvisioningStatus {
   FAILED
 }
 
+enum RuntimeProvider {
+  DOCKER
+  KUBERNETES
+}
+
+enum ProjectRuntimeStatus {
+  CREATING
+  POD_READY
+  RESTORING
+  READY
+  STOPPING
+  STOPPED
+  FAILED
+}
+
 model User {
   id       String  @id @default(cuid())
   email    String  @unique
@@ -106,6 +121,7 @@ model Project {
   agentTasks AgentTask[]
 
   projectConversation ProjectConversation?
+  projectRuntime      ProjectRuntime?
 
   @@index([userId])
   @@index([provisioningStatus])
@@ -238,4 +254,42 @@ model ChatMessage {
   updatedAt DateTime @updatedAt
 
   @@index([conversationId, createdAt])
+}
+
+model ProjectRuntime {
+  id        String @id @default(cuid())
+  projectId String @unique
+
+  provider RuntimeProvider
+  status   ProjectRuntimeStatus @default(CREATING)
+
+  // Kubernetes identity
+  namespace                 String?
+  podName                   String?
+  podUid                    String?
+  runtimeContainerName      String?
+  sandboxAgentContainerName String?
+  sandboxAgentServiceName   String?
+  runtimeClassName          String?
+
+  // Identifies each new runtime instance.
+  generation Int @default(1)
+
+  // Runtime information
+  nodeName        String?
+  lastError       String?   @db.Text
+  startedAt       DateTime?
+  podReadyAt      DateTime?
+  readyAt         DateTime?
+  stoppedAt       DateTime?
+  lastHeartbeatAt DateTime?
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([provider, status])
+  @@index([namespace, podName])
 }

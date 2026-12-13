@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
 
 import { executionManager } from "./execution-manager.js";
+import type { ProcessStream } from "./execution-environment.js";
 
 export type ManagedProcessStatus =
   | "running"
@@ -13,7 +13,6 @@ export type ManagedProcessStatus =
 interface ManagedProcess {
   id: string;
   projectId: string;
-  containerId: string;
   command: string;
   pid: number | null;
   pidFile: string;
@@ -23,7 +22,7 @@ interface ManagedProcess {
   exitCode: number | null;
   startedAt: Date;
   finishedAt: Date | null;
-  child: ChildProcess;
+  stream: ProcessStream | null;
 }
 
 export interface ManagedProcessInfo {
@@ -40,59 +39,9 @@ export interface ManagedProcessInfo {
 }
 
 const MAX_OUTPUT_LENGTH = 100_000;
-const DOCKER_TIMEOUT_MS = 5_000;
 
 function appendOutput(current: string, chunk: string): string {
   return (current + chunk).slice(-MAX_OUTPUT_LENGTH);
-}
-
-function dockerCommand(): string {
-  return process.platform === "win32" ? "docker.exe" : "docker";
-}
-
-function runDocker(
-  args: string[],
-  timeoutMs = DOCKER_TIMEOUT_MS,
-): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(dockerCommand(), args, {
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-
-    let stdout = "";
-    let stderr = "";
-    let settled = false;
-
-    const timeout = setTimeout(() => {
-      child.kill();
-      finish(new Error(`Docker command timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-
-    function finish(error?: Error, exitCode = 1) {
-      if (settled) return;
-
-      settled = true;
-      clearTimeout(timeout);
-
-      if (error) {
-        reject(error);
-      } else {
-        resolve({ stdout, stderr, exitCode });
-      }
-    }
-
-    child.stdout?.on("data", (data: Buffer) => {
-      stdout = appendOutput(stdout, data.toString());
-    });
-
-    child.stderr?.on("data", (data: Buffer) => {
-      stderr = appendOutput(stderr, data.toString());
-    });
-
-    child.once("error", (error) => finish(error));
-    child.once("close", (code) => finish(undefined, code ?? 1));
-  });
 }
 
 class ProcessManager {
@@ -105,17 +54,9 @@ class ProcessManager {
       throw new Error("Execution environment is not running");
     }
 
-    const containerId = environment.getContainerId();
-
-    if (!containerId) {
-      throw new Error("Docker container is not running");
-    }
-
     const id = crypto.randomUUID();
     const pidFile = `/tmp/forge-process-${id}.pid`;
 
-    // The setsid process becomes the process-group leader.
-    // It writes its own PID, then replaces itself with the command shell.
     const script = [
       "set -eu",
       'pidfile="$1"',
@@ -125,30 +66,11 @@ class ProcessManager {
       'wait "$child"',
     ].join("\n");
 
-    const child = spawn(
-      dockerCommand(),
-      [
-        "exec",
-        containerId,
-        "sh",
-        "-lc",
-        script,
-        "forge-process",
-        pidFile,
-        command,
-      ],
-      {
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-
     const managed: ManagedProcess = {
       id,
       projectId,
-      containerId,
       command,
-      pid: child.pid ?? null,
+      pid: null,
       pidFile,
       status: "running",
       stdout: "",
@@ -156,42 +78,50 @@ class ProcessManager {
       exitCode: null,
       startedAt: new Date(),
       finishedAt: null,
-      child,
+      stream: null,
     };
 
     this.processes.set(id, managed);
 
-    child.stdout?.on("data", (data: Buffer) => {
-      managed.stdout = appendOutput(managed.stdout, data.toString());
-    });
+    try {
+      managed.stream = await environment.execStream({
+        command: `${shellQuote(script)} forge-process ${shellQuote(pidFile)} ${shellQuote(command)}`,
+        cwd: "/workspace",
 
-    child.stderr?.on("data", (data: Buffer) => {
-      managed.stderr = appendOutput(managed.stderr, data.toString());
-    });
+        onStdout: (data) => {
+          managed.stdout = appendOutput(managed.stdout, data);
+        },
 
-    child.once("error", (error) => {
+        onStderr: (data) => {
+          managed.stderr = appendOutput(managed.stderr, data);
+        },
+
+        onExit: (exitCode) => {
+          managed.exitCode = exitCode;
+          managed.finishedAt = new Date();
+          managed.stream = null;
+
+          if (managed.status === "stopping" || managed.status === "stopped") {
+            managed.status = "stopped";
+          } else if (exitCode === 0) {
+            managed.status = "exited";
+          } else {
+            managed.status = "failed";
+          }
+        },
+      });
+
+      return this.toInfo(managed);
+    } catch (error) {
       managed.status = "failed";
+      managed.finishedAt = new Date();
       managed.stderr = appendOutput(
         managed.stderr,
-        `\nProcess launcher error: ${error.message}`,
+        error instanceof Error ? error.message : String(error),
       );
-      managed.finishedAt = new Date();
-    });
 
-    child.once("close", (code) => {
-      managed.exitCode = code;
-      managed.finishedAt = new Date();
-
-      if (managed.status === "stopping" || managed.status === "stopped") {
-        managed.status = "stopped";
-      } else if (code === 0) {
-        managed.status = "exited";
-      } else {
-        managed.status = "failed";
-      }
-    });
-
-    return this.toInfo(managed);
+      throw error;
+    }
   }
 
   async stop(projectId: string, processId: string): Promise<boolean> {
@@ -209,10 +139,19 @@ class ProcessManager {
       return false;
     }
 
-    managed.status = "stopping";
+    const environment = executionManager.get(projectId);
 
-    // The PID file stores the process-group leader PID.
-    // Stop that group without terminating the project container.
+    if (!environment || !(await environment.isRunning())) {
+      managed.status = "failed";
+      managed.finishedAt = new Date();
+      managed.stderr = appendOutput(
+        managed.stderr,
+        "\nRuntime is no longer running.",
+      );
+      return false;
+    }
+
+    managed.status = "stopping";
 
     const script = [
       "set -eu",
@@ -245,27 +184,18 @@ class ProcessManager {
     ].join("\n");
 
     try {
-      const result = await runDocker([
-        "exec",
-        managed.containerId,
-        "sh",
-        "-lc",
-        script,
-        "forge-stop",
-        managed.pidFile,
-      ]);
+      const result = await environment.exec(
+        `${shellQuote(script)} forge-stop ${shellQuote(managed.pidFile)}`,
+      );
 
       if (result.exitCode !== 0) {
-        throw new Error(
-          result.stderr || "Failed to stop the in-container process group",
-        );
+        throw new Error(result.stderr || "Failed to stop the process group");
       }
 
-      // The process group has been signalled. Do not wait indefinitely
-      // for docker exec to close, because its client may remain attached.
-      if (managed.child.exitCode === null) {
-        managed.child.kill();
-      }
+      // Stop the API-side streaming connection after the remote process
+      // group has been terminated.
+      managed.stream?.kill();
+      managed.stream = null;
 
       managed.status = "stopped";
       managed.finishedAt = new Date();
@@ -274,13 +204,13 @@ class ProcessManager {
       return true;
     } catch (error) {
       managed.status = "failed";
+      managed.finishedAt = new Date();
       managed.stderr = appendOutput(
         managed.stderr,
         `\nStop error: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
-      managed.finishedAt = new Date();
 
       throw error;
     }
@@ -316,6 +246,10 @@ class ProcessManager {
       finishedAt: item.finishedAt,
     };
   }
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 export const processManager = new ProcessManager();

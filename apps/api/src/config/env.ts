@@ -26,6 +26,25 @@ const envSchema = z.object({
   SANDBOX_INTERNAL_SECRET: z.string().min(32),
   SANDBOX_BASE_URL: z.string().url().default("http://localhost:4003"),
   SANDBOX_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+  EXECUTION_PROVIDER: z.enum(["docker", "kubernetes"]).default("docker"),
+
+  KUBERNETES_SANDBOX_NAMESPACE: z.string().default("forge-sandboxes"),
+
+  KUBERNETES_RUNTIME_IMAGE: z
+    .string()
+    .default("your-ecr-registry/forge-runtime:latest"),
+
+  KUBERNETES_SANDBOX_AGENT_IMAGE: z
+    .string()
+    .default("your-ecr-registry/forge-sandbox-agent:latest"),
+
+  KUBERNETES_RUNTIME_CLASS: z.string().default("gvisor"),
+
+  KUBERNETES_SANDBOX_NODE_SELECTOR: z
+    .string()
+    .default("forge.dev/pool=sandbox"),
+
+  KUBERNETES_SANDBOX_TOLERATION_KEY: z.string().default("forge.dev/sandbox"),
 });
 
 export const env = envSchema.parse(process.env);

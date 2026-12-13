@@ -17,42 +17,22 @@ export async function createTerminal(
     workspacePath,
   );
 
-  const containerId = environment.getContainerId();
-
-  if (!containerId) {
-    throw new Error("Docker execution environment is not running");
+  if (!(await environment.isRunning())) {
+    throw new Error("Execution environment is not running");
   }
 
-  console.log(`[terminal] Starting terminal in container ${containerId}`);
+  const runtime = environment.getRuntimeIdentity();
 
-  const dockerCommand = process.platform === "win32" ? "docker.exe" : "docker";
-
-  const terminal = pty.spawn(
-    dockerCommand,
-    ["exec", "-it", "--workdir", "/workspace", containerId, "bash", "-l"],
-    {
-      name: "xterm-256color",
-
-      cols: 120,
-      rows: 30,
-
-      // This cwd is for the docker CLI process itself.
-      // The actual shell cwd is /workspace because of --workdir.
-      cwd: workspacePath,
-
-      env: {
-        ...process.env,
-        TERM: "xterm-256color",
-      },
-    },
+  console.log(
+    `[terminal] Starting terminal using ${runtime?.provider ?? "unknown"} runtime`,
   );
 
-  terminal.onData(onData);
-
-  terminal.onExit(({ exitCode }) => {
-    console.log(`[terminal] Docker terminal exited with code ${exitCode}`);
-
-    onExit(exitCode);
+  const terminal = await environment.openTerminal({
+    cwd: "/workspace",
+    cols: 120,
+    rows: 30,
+    onData,
+    onExit,
   });
 
   return {
@@ -69,6 +49,6 @@ export async function createTerminal(
     },
 
     workspacePath,
-    containerId,
+    runtime,
   };
 }
