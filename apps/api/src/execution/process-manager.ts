@@ -85,7 +85,7 @@ class ProcessManager {
 
     try {
       managed.stream = await environment.execStream({
-        command: `${shellQuote(script)} forge-process ${shellQuote(pidFile)} ${shellQuote(command)}`,
+        command: `sh -c ${shellQuote(script)} forge-process ${shellQuote(pidFile)} ${shellQuote(command)}`,
         cwd: "/workspace",
 
         onStdout: (data) => {
@@ -185,7 +185,7 @@ class ProcessManager {
 
     try {
       const result = await environment.exec(
-        `${shellQuote(script)} forge-stop ${shellQuote(managed.pidFile)}`,
+        `sh -c ${shellQuote(script)} forge-stop ${shellQuote(managed.pidFile)}`,
       );
 
       if (result.exitCode !== 0) {

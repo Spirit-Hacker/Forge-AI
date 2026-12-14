@@ -20,24 +20,25 @@ export class SandboxClient {
     pathname: string,
     init: RequestInit = {},
   ): Promise<Response> {
-    const baseUrl = await sandboxEndpointResolver.resolve(projectId);
-
-    const url = new URL(pathname, `${baseUrl}/`);
+    const endpoint = await sandboxEndpointResolver.resolve(projectId);
+    const url = new URL(pathname, `${endpoint.baseUrl}/`);
 
     const controller = new AbortController();
+
     const timeout = setTimeout(
       () => controller.abort(),
       env.SANDBOX_REQUEST_TIMEOUT_MS,
     );
 
     try {
+      const headers = new Headers(init.headers);
+
+      headers.set("x-forge-internal-secret", endpoint.internalSecret);
+
       const response = await fetch(url, {
         ...init,
+        headers,
         signal: controller.signal,
-        headers: {
-          "x-forge-internal-secret": env.SANDBOX_INTERNAL_SECRET,
-          ...init.headers,
-        },
       });
 
       if (!response.ok) {
@@ -64,9 +65,12 @@ export class SandboxClient {
 
   async health(projectId: string): Promise<boolean> {
     try {
-      const baseUrl = await sandboxEndpointResolver.resolve(projectId);
+      const endpoint = await sandboxEndpointResolver.resolve(projectId);
 
-      const response = await fetch(new URL("/health", `${baseUrl}/`), {
+      const response = await fetch(new URL("/health", `${endpoint.baseUrl}/`), {
+        headers: {
+          "x-forge-internal-secret": endpoint.internalSecret,
+        },
         signal: AbortSignal.timeout(5000),
       });
 

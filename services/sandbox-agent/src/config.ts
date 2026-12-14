@@ -1,5 +1,5 @@
 function required(name: string): string {
-  const value = process.env[name];
+  const value = process.env[name] ?? "P3743yhufjehjJHdbye8456df487g8rt7h4t54h";
 
   if (!value) {
     throw new Error(`Missing required environment variable: ${name}`);

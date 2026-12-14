@@ -2,6 +2,7 @@ import { Router } from "express";
 import { workspaceSessionManager } from "../workspace/workspace-session.manager.js";
 import { executionManager } from "./execution-manager.js";
 import { authMiddleware } from "../auth/auth.middleware.js";
+import { provisionProjectRuntime } from "./project-runtime.service.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -69,6 +70,26 @@ router.delete("/:projectId", async (req, res, next) => {
 
     res.json({
       success: true,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/:projectId/provision", async (req, res, next) => {
+  try {
+    const userId = req.user!.id;
+    const { projectId } = req.params;
+
+    const runtime = await provisionProjectRuntime(userId, projectId);
+
+    res.json({
+      projectId,
+      provider: runtime.provider,
+      status: runtime.status,
+      namespace: runtime.namespace,
+      podName: runtime.podName,
+      readyAt: runtime.readyAt,
     });
   } catch (error) {
     next(error);

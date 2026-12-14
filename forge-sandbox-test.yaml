@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: forge-sandbox-test
+  namespace: forge-sandboxes
+  labels:
+    app: forge-sandbox-test
+spec:
+  restartPolicy: Always
+  containers:
+    - name: runtime
+      image: node:22-bookworm
+      imagePullPolicy: IfNotPresent
+      command: ["sh", "-c", "mkdir -p /workspace && sleep infinity"]
+      volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+
+    - name: sandbox-agent
+      image: forge-sandbox-agent:local
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: WORKSPACE_ROOT
+          value: /workspace
+        - name: PORT
+          value: "4003"
+        - name: SANDBOX_INTERNAL_SECRET
+          value: "local-forge-test-secret"
+      ports:
+        - containerPort: 4003
+          name: http
+      volumeMounts:
+        - name: workspace
+          mountPath: /workspace
+
+  volumes:
+    - name: workspace
+      emptyDir: {}

@@ -106,20 +106,43 @@ export class KubernetesRuntimeManager {
             labels,
           },
           spec: {
-            runtimeClassName: this.config.runtimeClassName,
+            // runtimeClassName: this.config.runtimeClassName,
+
+            // restartPolicy: "Always",
+
+            // nodeSelector: this.config.nodeSelector,
+
+            // tolerations: [
+            //   {
+            //     key: this.config.tolerationKey,
+            //     operator: "Equal",
+            //     value: "true",
+            //     effect: "NoSchedule",
+            //   },
+            // ],
+
+            ...(this.config.runtimeClassName
+              ? { runtimeClassName: this.config.runtimeClassName }
+              : {}),
 
             restartPolicy: "Always",
 
-            nodeSelector: this.config.nodeSelector,
+            ...(Object.keys(this.config.nodeSelector).length > 0
+              ? { nodeSelector: this.config.nodeSelector }
+              : {}),
 
-            tolerations: [
-              {
-                key: this.config.tolerationKey,
-                operator: "Equal",
-                value: "true",
-                effect: "NoSchedule",
-              },
-            ],
+            ...(this.config.tolerationKey
+              ? {
+                  tolerations: [
+                    {
+                      key: this.config.tolerationKey,
+                      operator: "Equal" as const,
+                      value: "true",
+                      effect: "NoSchedule" as const,
+                    },
+                  ],
+                }
+              : {}),
 
             securityContext: {
               runAsNonRoot: true,
