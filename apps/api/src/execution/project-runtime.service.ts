@@ -15,7 +15,7 @@ export async function provisionProjectRuntime(
     },
     select: {
       id: true,
-      runtime: true,
+      projectRuntime: true,
     },
   });
 
@@ -29,7 +29,7 @@ export async function provisionProjectRuntime(
     );
   }
 
-  const existing = project.runtime;
+  const existing = project.projectRuntime;
 
   // A later reconciliation step will verify that the Pod still exists
   // before reusing this record. For now, don't create a duplicate.

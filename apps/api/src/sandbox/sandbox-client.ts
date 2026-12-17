@@ -74,8 +74,20 @@ export class SandboxClient {
         signal: AbortSignal.timeout(5000),
       });
 
-      return response.ok;
-    } catch {
+      if (!response.ok) {
+        console.error(
+          `[sandbox] Health check failed for ${projectId}:`,
+          response.status,
+          await response.text().catch(() => ""),
+        );
+
+        return false;
+      }
+
+      return true;
+    } catch (error) {
+      console.error(`[sandbox] Health check error for ${projectId}:`, error);
+
       return false;
     }
   }

@@ -50,7 +50,7 @@ class ExecutionManager {
       this.sessions.delete(projectId);
     }
 
-    const environment = createExecutionEnvironment({
+    const environment = await createExecutionEnvironment({
       projectId,
       workspacePath,
     });
