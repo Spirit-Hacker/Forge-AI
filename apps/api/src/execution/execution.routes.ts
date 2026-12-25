@@ -1,30 +1,44 @@
 import { Router } from "express";
-import { workspaceSessionManager } from "../workspace/workspace-session.manager.js";
-import { executionManager } from "./execution-manager.js";
+import { db } from "@forge/db";
+
 import { authMiddleware } from "../auth/auth.middleware.js";
+import { AppError } from "../errors/app-error.js";
+import { executionManager } from "./execution-manager.js";
 import { provisionProjectRuntime } from "./project-runtime.service.js";
 
 const router = Router();
+
 router.use(authMiddleware);
+
+async function assertProjectOwnership(userId: string, projectId: string) {
+  const project = await db.project.findFirst({
+    where: {
+      id: projectId,
+      userId,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!project) {
+    throw new AppError(404, "Project not found");
+  }
+}
 
 router.post("/:projectId/start", async (req, res, next) => {
   try {
     const userId = req.user!.id;
     const { projectId } = req.params;
 
-    const workspace = await workspaceSessionManager.getOrCreate(
-      userId,
-      projectId,
-    );
+    await assertProjectOwnership(userId, projectId);
 
-    const environment = await executionManager.getOrCreate(
-      projectId,
-      workspace.workspacePath,
-    );
+    const environment = await executionManager.getOrCreate(projectId);
 
     res.json({
       projectId,
-      containerId: environment.getContainerId(),
+      runtime: environment.getRuntimeIdentity(),
+      running: await environment.isRunning(),
     });
   } catch (error) {
     next(error);
@@ -36,17 +50,9 @@ router.post("/:projectId/exec", async (req, res, next) => {
     const userId = req.user!.id;
     const { projectId } = req.params;
 
-    const workspace = await workspaceSessionManager.getOrCreate(
-      userId,
-      projectId,
-    );
+    await assertProjectOwnership(userId, projectId);
 
-    const environment = await executionManager.getOrCreate(
-      projectId,
-      workspace.workspacePath,
-    );
-
-    const command = req.body.command;
+    const command = req.body?.command;
 
     if (typeof command !== "string" || !command.trim()) {
       return res.status(400).json({
@@ -54,9 +60,11 @@ router.post("/:projectId/exec", async (req, res, next) => {
       });
     }
 
+    const environment = await executionManager.getOrCreate(projectId);
+
     const result = await environment.exec(command);
 
-    res.json(result);
+    return res.json(result);
   } catch (error) {
     next(error);
   }
@@ -64,11 +72,14 @@ router.post("/:projectId/exec", async (req, res, next) => {
 
 router.delete("/:projectId", async (req, res, next) => {
   try {
+    const userId = req.user!.id;
     const { projectId } = req.params;
+
+    await assertProjectOwnership(userId, projectId);
 
     await executionManager.close(projectId);
 
-    res.json({
+    return res.json({
       success: true,
     });
   } catch (error) {
@@ -81,9 +92,11 @@ router.post("/:projectId/provision", async (req, res, next) => {
     const userId = req.user!.id;
     const { projectId } = req.params;
 
+    await assertProjectOwnership(userId, projectId);
+
     const runtime = await provisionProjectRuntime(userId, projectId);
 
-    res.json({
+    return res.json({
       projectId,
       provider: runtime.provider,
       status: runtime.status,

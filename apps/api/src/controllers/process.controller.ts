@@ -4,7 +4,6 @@ import { db } from "@forge/db";
 
 import type { AuthenticatedRequest } from "../auth/auth.middleware.js";
 import { AppError } from "../errors/app-error.js";
-import { workspaceSessionManager } from "../workspace/workspace-session.manager.js";
 import { executionManager } from "../execution/execution-manager.js";
 import { processManager } from "../execution/process-manager.js";
 
@@ -46,9 +45,11 @@ export async function startProcessController(req: Request, res: Response) {
 
   const { command } = startProcessSchema.parse(req.body);
 
-  const session = await workspaceSessionManager.getOrCreate(userId, projectId);
+  const environment = await executionManager.getOrCreate(projectId);
 
-  await executionManager.getOrCreate(projectId, session.workspacePath);
+  if (!(await environment.isRunning())) {
+    throw new AppError(503, "Project runtime is not running");
+  }
 
   const process = await processManager.start(projectId, command);
 

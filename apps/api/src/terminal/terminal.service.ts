@@ -1,5 +1,5 @@
-import pty from "node-pty";
-import { workspaceSessionManager } from "../workspace/workspace-session.manager.js";
+import { db } from "@forge/db";
+import { AppError } from "../errors/app-error.js";
 import { executionManager } from "../execution/execution-manager.js";
 
 export async function createTerminal(
@@ -8,17 +8,24 @@ export async function createTerminal(
   onData: (data: string) => void,
   onExit: (exitCode: number) => void,
 ) {
-  const session = await workspaceSessionManager.getOrCreate(userId, projectId);
+  const project = await db.project.findFirst({
+    where: {
+      id: projectId,
+      userId,
+    },
+    select: {
+      id: true,
+    },
+  });
 
-  const workspacePath = session.workspacePath;
+  if (!project) {
+    throw new AppError(404, "Project not found");
+  }
 
-  const environment = await executionManager.getOrCreate(
-    projectId,
-    workspacePath,
-  );
+  const environment = await executionManager.getOrCreate(projectId);
 
   if (!(await environment.isRunning())) {
-    throw new Error("Execution environment is not running");
+    throw new AppError(503, "Project runtime is not running");
   }
 
   const runtime = environment.getRuntimeIdentity();
@@ -48,7 +55,6 @@ export async function createTerminal(
       terminal.kill();
     },
 
-    workspacePath,
     runtime,
   };
 }

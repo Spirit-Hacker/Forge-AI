@@ -1,10 +1,8 @@
 import { db } from "@forge/db";
 
-import { getWorkspace } from "../workspace/workspace.manager.js";
-import { workspaceSessionManager } from "../workspace/workspace-session.manager.js";
-
 import { executionManager } from "../execution/execution-manager.js";
 import { processManager } from "../execution/process-manager.js";
+import { provisionProjectRuntime } from "../execution/project-runtime.service.js";
 
 import {
   markInitialTaskReady,
@@ -176,34 +174,16 @@ async function waitForPreview(
 
 async function runProjectProvisioning(userId: string, projectId: string) {
   try {
-    // 1. Create the host workspace.
+    // 1. Generate starter files and persist them to S3 + PostgreSQL.
     await updateProvisioningStatus(
       projectId,
-      "CREATING_WORKSPACE",
-      "Creating your project workspace...",
+      "GENERATING_FILES",
+      "Generating your React + Vite starter project...",
       {
         provisioningStartedAt: new Date(),
         provisioningCompletedAt: null,
         provisioningError: null,
       },
-    );
-
-    const workspacePath = await getWorkspace(userId, projectId);
-
-    // 2. Start the isolated Docker environment.
-    await updateProvisioningStatus(
-      projectId,
-      "STARTING_CONTAINER",
-      "Starting your isolated Docker environment...",
-    );
-
-    await executionManager.getOrCreate(projectId, workspacePath);
-
-    // 3. Generate the starter project.
-    await updateProvisioningStatus(
-      projectId,
-      "GENERATING_FILES",
-      "Generating your React + Vite starter project...",
     );
 
     const scaffoldResult = await scaffoldViteReactProject({
@@ -212,19 +192,28 @@ async function runProjectProvisioning(userId: string, projectId: string) {
     });
 
     console.log(
-      `[provisioning] Scaffolded ${scaffoldResult.files.length} files`,
+      `[provisioning] Persisted ${scaffoldResult.files.length} starter files`,
     );
 
-    // 4. Start workspace synchronization.
+    // 2. Provision Kubernetes resources and restore workspace.
     await updateProvisioningStatus(
       projectId,
-      "STARTING_WATCHER",
-      "Starting workspace file synchronization...",
+      "STARTING_CONTAINER",
+      "Provisioning your Kubernetes project environment...",
     );
 
-    await workspaceSessionManager.getOrCreate(userId, projectId);
+    const runtime = await provisionProjectRuntime(userId, projectId);
 
-    // 5. Install dependencies.
+    console.log(`[provisioning] Kubernetes runtime ready: ${runtime.podName}`);
+
+    // 3. Attach execution environment to the provisioned runtime.
+    const environment = await executionManager.getOrCreate(projectId);
+
+    if (!(await environment.isRunning())) {
+      throw new Error("Kubernetes execution environment is not running");
+    }
+
+    // 4. Install project dependencies.
     await updateProvisioningStatus(
       projectId,
       "INSTALLING_DEPENDENCIES",
@@ -242,7 +231,7 @@ async function runProjectProvisioning(userId: string, projectId: string) {
       INSTALL_TIMEOUT_MS,
     );
 
-    // 6. Start the Vite development server.
+    // 5. Start the Vite development server.
     await updateProvisioningStatus(
       projectId,
       "STARTING_PREVIEW",
@@ -254,7 +243,7 @@ async function runProjectProvisioning(userId: string, projectId: string) {
       PREVIEWCOMMAND,
     );
 
-    // 7. Verify preview readiness.
+    // 6. Verify preview readiness.
     await updateProvisioningStatus(
       projectId,
       "CHECKING_PREVIEW",
@@ -263,7 +252,7 @@ async function runProjectProvisioning(userId: string, projectId: string) {
 
     await waitForPreview(projectId, previewProcess.id, PREVIEW_TIMEOUT_MS);
 
-    // 8. Mark the project ready.
+    // 7. Mark project ready.
     await updateProvisioningStatus(
       projectId,
       "READY",

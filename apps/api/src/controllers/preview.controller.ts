@@ -1,7 +1,6 @@
 import type { Request, Response } from "express";
 import { db } from "@forge/db";
 
-import { workspaceSessionManager } from "../workspace/workspace-session.manager.js";
 import { executionManager } from "../execution/execution-manager.js";
 import { processManager } from "../execution/process-manager.js";
 import type { AuthenticatedRequest } from "../auth/auth.middleware.js";
@@ -54,15 +53,11 @@ export async function startPreview(req: Request, res: Response) {
     return;
   }
 
-  const session = await workspaceSessionManager.getOrCreate(
-    userId,
-    projectId as string,
-  );
+  const environment = await executionManager.getOrCreate(projectId as string);
 
-  await executionManager.getOrCreate(
-    projectId as string,
-    session.workspacePath,
-  );
+  if (!(await environment.isRunning())) {
+    throw new AppError(503, "Project runtime is not running");
+  }
 
   const process = await processManager.start(
     projectId as string,

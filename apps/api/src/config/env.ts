@@ -26,7 +26,8 @@ const envSchema = z.object({
   SANDBOX_INTERNAL_SECRET: z.string().min(32),
   SANDBOX_BASE_URL: z.string().url().default("http://localhost:4003"),
   SANDBOX_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
-  EXECUTION_PROVIDER: z.enum(["docker", "kubernetes"]).default("docker"),
+
+  EXECUTION_PROVIDER: z.literal("kubernetes").default("kubernetes"),
 
   KUBERNETES_SANDBOX_NAMESPACE: z.string().default("forge-sandboxes"),
 

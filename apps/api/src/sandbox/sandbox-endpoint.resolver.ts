@@ -83,10 +83,13 @@ class KubernetesSandboxEndpointResolver implements SandboxEndpointResolver {
       throw new Error(`Sandbox credential is empty for project ${projectId}`);
     }
 
+    const endpointOverride =
+      process.env.SANDBOX_KUBERNETES_ENDPOINT_OVERRIDE?.replace(/\/+$/, "");
+
     return {
       baseUrl:
-        `http://${sandboxAgentServiceName}.` +
-        `${namespace}.svc.cluster.local:4003`,
+        endpointOverride ??
+        `http://${sandboxAgentServiceName}.${namespace}.svc.cluster.local:4003`,
       internalSecret,
     };
   }

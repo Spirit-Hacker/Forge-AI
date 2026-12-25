@@ -11,17 +11,24 @@ class ExecutionManager {
 
   private readonly pending = new Map<string, Promise<ExecutionEnvironment>>();
 
-  async getOrCreate(
-    projectId: string,
-    workspacePath: string,
-  ): Promise<ExecutionEnvironment> {
+  async getOrCreate(projectId: string): Promise<ExecutionEnvironment> {
+    const existing = this.sessions.get(projectId);
+
+    if (existing && (await existing.environment.isRunning())) {
+      return existing.environment;
+    }
+
+    if (existing) {
+      this.sessions.delete(projectId);
+    }
+
     const pending = this.pending.get(projectId);
 
     if (pending) {
       return pending;
     }
 
-    const creation = this.createEnvironment(projectId, workspacePath);
+    const creation = this.createEnvironment(projectId);
 
     this.pending.set(projectId, creation);
 
@@ -36,23 +43,9 @@ class ExecutionManager {
 
   private async createEnvironment(
     projectId: string,
-    workspacePath: string,
   ): Promise<ExecutionEnvironment> {
-    const existing = this.sessions.get(projectId);
-
-    if (existing) {
-      const running = await existing.environment.isRunning();
-
-      if (running) {
-        return existing.environment;
-      }
-
-      this.sessions.delete(projectId);
-    }
-
     const environment = await createExecutionEnvironment({
       projectId,
-      workspacePath,
     });
 
     await environment.start();
@@ -72,7 +65,7 @@ class ExecutionManager {
       try {
         await pending;
       } catch {
-        // Startup failed; nothing to clean up.
+        // Environment creation failed.
       }
     }
 
