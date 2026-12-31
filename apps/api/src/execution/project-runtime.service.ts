@@ -34,7 +34,71 @@ export async function provisionProjectRuntime(
   // A later reconciliation step will verify that the Pod still exists
   // before reusing this record. For now, don't create a duplicate.
   if (existing?.status === "READY") {
-    return existing;
+    const resources = await kubernetesRuntimeManager.createRuntime({
+      projectId,
+      generation: existing.generation,
+    });
+
+    // Same Pod: runtime is healthy. Nothing to restore.
+    if (existing.podUid === resources.podUid) {
+      return existing;
+    }
+
+    // Different Pod UID: a replacement has been created.
+    await db.projectRuntime.update({
+      where: { projectId },
+      data: {
+        status: "POD_READY",
+        namespace: resources.namespace,
+        podName: resources.podName,
+        podUid: resources.podUid,
+        runtimeContainerName: resources.runtimeContainerName,
+        sandboxAgentContainerName: resources.sandboxAgentContainerName,
+        sandboxAgentServiceName: resources.sandboxAgentServiceName,
+        sandboxAgentSecretName: resources.sandboxAgentSecretName,
+        podReadyAt: new Date(),
+        readyAt: null,
+        lastError: null,
+      },
+    });
+
+    await db.projectRuntime.update({
+      where: { projectId },
+      data: {
+        status: "RESTORING",
+      },
+    });
+
+    try {
+      const restoreResult = await restoreProjectWorkspace(userId, projectId);
+
+      const runtime = await db.projectRuntime.update({
+        where: { projectId },
+        data: {
+          status: "READY",
+          readyAt: new Date(),
+          lastHeartbeatAt: new Date(),
+          lastError: null,
+        },
+      });
+
+      return {
+        ...runtime,
+        restoreResult,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      await db.projectRuntime.update({
+        where: { projectId },
+        data: {
+          status: "FAILED",
+          lastError: message.slice(0, 4000),
+        },
+      });
+
+      throw error;
+    }
   }
 
   if (
@@ -46,7 +110,10 @@ export async function provisionProjectRuntime(
     );
   }
 
-  const generation = (existing?.generation ?? 0) + 1;
+  const generation =
+    existing?.status === "FAILED"
+      ? existing.generation
+      : (existing?.generation ?? 0) + 1;
 
   await db.projectRuntime.upsert({
     where: { projectId },
